@@ -1,0 +1,1 @@
+# gen_zabudowy_meblowej
