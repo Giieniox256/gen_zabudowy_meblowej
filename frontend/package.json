@@ -1,0 +1,29 @@
+{
+  "name": "cabinet-planner",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 0.0.0.0",
+    "build": "vite build",
+    "check": "svelte-check --tsconfig ./tsconfig.json",
+    "lint": "prettier --check . --plugin prettier-plugin-svelte --ignore-path .prettierignore",
+    "format": "prettier --write . --plugin prettier-plugin-svelte --ignore-path .prettierignore",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "svelte": "^5.20.0"
+  },
+  "devDependencies": {
+    "@sveltejs/vite-plugin-svelte": "^5.0.0",
+    "@testing-library/svelte": "^5.2.0",
+    "@types/node": "^22.13.0",
+    "jsdom": "^26.0.0",
+    "prettier": "^3.5.0",
+    "prettier-plugin-svelte": "^3.3.0",
+    "svelte-check": "^4.1.0",
+    "typescript": "~5.7.2",
+    "vite": "^6.2.0",
+    "vitest": "^5.1.2"
+  }
+}
