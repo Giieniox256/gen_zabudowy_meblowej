@@ -1,5 +1,6 @@
 export type ContentKind = "empty" | "shelves" | "drawers";
 export type SplitDirection = "vertical" | "horizontal";
+export type DrawerSystem = "skrzyniowa" | "blum" | "gtv" | "rejs";
 export type EdgeBanding = { code: string; thicknessMm: number };
 export type EdgeConfiguration = [
   EdgeBanding | null,
@@ -15,6 +16,7 @@ export interface LeafSegment {
   count: number;
   /** Presence of the production front. Its visibility is view state, not project data. */
   front: boolean;
+  drawerSystem: DrawerSystem;
 }
 
 export interface SplitSegment {
@@ -29,16 +31,22 @@ export interface SplitSegment {
 
 export type Segment = LeafSegment | SplitSegment;
 
-export interface Cabinet {
-  schemaVersion: number;
+export interface CabinetBox {
+  id: string;
+  name: string;
   width: number;
   height: number;
   depth: number;
   panelThickness: number;
   frontGap: number;
+  root: Segment;
+}
+
+export interface Cabinet {
+  schemaVersion: number;
   material: string;
   edgeOverrides: Record<string, EdgeConfiguration>;
-  root: Segment;
+  boxes: CabinetBox[];
 }
 
 export interface ProjectInput {
@@ -52,6 +60,8 @@ export interface Project extends ProjectInput {
   updatedAt: string;
 }
 
+export const DEFAULT_CONTENT_COUNT = 3;
+
 export function newLeaf(): LeafSegment {
   return {
     type: "leaf",
@@ -59,20 +69,34 @@ export function newLeaf(): LeafSegment {
     content: "empty",
     count: 0,
     front: false,
+    drawerSystem: "skrzyniowa",
   };
+}
+
+export function newBox(
+  name: string,
+  dimensions: Pick<
+    CabinetBox,
+    "width" | "height" | "depth" | "panelThickness" | "frontGap"
+  >,
+): CabinetBox {
+  return { id: crypto.randomUUID(), name, ...dimensions, root: newLeaf() };
 }
 
 export function newCabinet(): Cabinet {
   return {
-    schemaVersion: 2,
-    width: 2000,
-    height: 2400,
-    depth: 600,
-    panelThickness: 18,
-    frontGap: 2,
+    schemaVersion: 3,
     material: "Płyta meblowa",
     edgeOverrides: {},
-    root: newLeaf(),
+    boxes: [
+      newBox("BOX 1", {
+        width: 2000,
+        height: 2400,
+        depth: 600,
+        panelThickness: 18,
+        frontGap: 2,
+      }),
+    ],
   };
 }
 
@@ -100,41 +124,23 @@ export function updateSegment(
   return segment;
 }
 
+export function updateBox(
+  cabinet: Cabinet,
+  boxId: string,
+  update: (box: CabinetBox) => CabinetBox,
+): Cabinet {
+  return {
+    ...cabinet,
+    boxes: cabinet.boxes.map((box) => (box.id === boxId ? update(box) : box)),
+  };
+}
+
 export function validateCabinet(cabinet: Cabinet): string | undefined {
-  if (
-    !Number.isInteger(cabinet.width) ||
-    cabinet.width < 300 ||
-    cabinet.width > 6000
-  ) {
-    return "Szerokość musi wynosić od 300 do 6000 mm.";
+  if (cabinet.schemaVersion !== 3) {
+    return "Nieobsługiwana wersja konfiguracji projektu.";
   }
-  if (
-    !Number.isInteger(cabinet.height) ||
-    cabinet.height < 300 ||
-    cabinet.height > 4000
-  ) {
-    return "Wysokość musi wynosić od 300 do 4000 mm.";
-  }
-  if (
-    !Number.isInteger(cabinet.depth) ||
-    cabinet.depth < 200 ||
-    cabinet.depth > 1200
-  ) {
-    return "Głębokość musi wynosić od 200 do 1200 mm.";
-  }
-  if (
-    !Number.isInteger(cabinet.panelThickness) ||
-    cabinet.panelThickness < 12 ||
-    cabinet.panelThickness > 40
-  ) {
-    return "Grubość płyty musi wynosić od 12 do 40 mm.";
-  }
-  if (
-    !Number.isInteger(cabinet.frontGap) ||
-    cabinet.frontGap < 0 ||
-    cabinet.frontGap > 20
-  ) {
-    return "Odstęp frontu musi wynosić od 0 do 20 mm.";
+  if (cabinet.boxes.length < 1 || cabinet.boxes.length > 20) {
+    return "Zabudowa musi mieć od 1 do 20 modułów BOX.";
   }
   if (!cabinet.material.trim() || cabinet.material.length > 100) {
     return "Nazwa materiału musi mieć od 1 do 100 znaków.";
@@ -154,7 +160,53 @@ export function validateCabinet(cabinet: Cabinet): string | undefined {
   ) {
     return "Parametry okleiny są nieprawidłowe.";
   }
+
   const ids = new Set<string>();
+  for (const box of cabinet.boxes) {
+    if (ids.has(box.id)) return "Identyfikatory modułów muszą być unikalne.";
+    ids.add(box.id);
+    if (!box.name.trim() || box.name.length > 100) {
+      return "Nazwa modułu musi mieć od 1 do 100 znaków.";
+    }
+    if (!Number.isInteger(box.width) || box.width < 300 || box.width > 6000) {
+      return "Szerokość każdego BOX-a musi wynosić od 300 do 6000 mm.";
+    }
+    if (
+      !Number.isInteger(box.height) ||
+      box.height < 300 ||
+      box.height > 4000
+    ) {
+      return "Wysokość każdego BOX-a musi wynosić od 300 do 4000 mm.";
+    }
+    if (!Number.isInteger(box.depth) || box.depth < 200 || box.depth > 1200) {
+      return "Głębokość każdego BOX-a musi wynosić od 200 do 1200 mm.";
+    }
+    if (
+      !Number.isInteger(box.panelThickness) ||
+      box.panelThickness < 12 ||
+      box.panelThickness > 40
+    ) {
+      return "Grubość płyty musi wynosić od 12 do 40 mm.";
+    }
+    if (
+      !Number.isInteger(box.frontGap) ||
+      box.frontGap < 0 ||
+      box.frontGap > 20
+    ) {
+      return "Odstęp frontu musi wynosić od 0 do 20 mm.";
+    }
+
+    const segmentError = validateSegmentTree(box.root, box, ids);
+    if (segmentError) return segmentError;
+  }
+  return undefined;
+}
+
+function validateSegmentTree(
+  root: Segment,
+  box: CabinetBox,
+  ids: Set<string>,
+): string | undefined {
   const check = (
     segment: Segment,
     width: number,
@@ -177,17 +229,18 @@ export function validateCabinet(cabinet: Cabinet): string | undefined {
       if (
         segment.content === "drawers" &&
         segment.count > 0 &&
-        (width < 2 * cabinet.panelThickness + 100 ||
-          height / segment.count < cabinet.panelThickness + 100 ||
-          cabinet.depth < 2 * cabinet.panelThickness + 100)
+        (width <
+          drawerSideAllowance(segment.drawerSystem, box.panelThickness) * 2 +
+            100 ||
+          height / segment.count < box.panelThickness + 100 ||
+          box.depth < 2 * box.panelThickness + 100)
       ) {
         return "Szuflady nie mieszczą się w użytecznych wymiarach segmentu.";
       }
       if (
         segment.content === "shelves" &&
         segment.count > 0 &&
-        height <
-          segment.count * cabinet.panelThickness + (segment.count + 1) * 100
+        height < segment.count * box.panelThickness + (segment.count + 1) * 100
       ) {
         return "Półki nie mieszczą się z minimalnymi odstępami w segmencie.";
       }
@@ -197,7 +250,7 @@ export function validateCabinet(cabinet: Cabinet): string | undefined {
       return "Wymiar segmentu musi wynosić co najmniej 100 mm.";
     }
     const available = segment.direction === "vertical" ? width : height;
-    const usable = available - cabinet.panelThickness;
+    const usable = available - box.panelThickness;
     const other = usable - segment.dimensionMm;
     if (other < 100) return "Podział pozostawiłby zbyt mały segment.";
     const first =
@@ -211,9 +264,24 @@ export function validateCabinet(cabinet: Cabinet): string | undefined {
           check(segment.second, width, second, depth + 1));
   };
   return check(
-    cabinet.root,
-    cabinet.width - 2 * cabinet.panelThickness,
-    cabinet.height - 2 * cabinet.panelThickness,
+    root,
+    box.width - 2 * box.panelThickness,
+    box.height - 2 * box.panelThickness,
     0,
   );
+}
+
+export function drawerSideAllowance(
+  system: DrawerSystem,
+  panelThickness: number,
+): number {
+  switch (system) {
+    case "blum":
+      return 37;
+    case "gtv":
+    case "rejs":
+      return 36;
+    case "skrzyniowa":
+      return panelThickness;
+  }
 }

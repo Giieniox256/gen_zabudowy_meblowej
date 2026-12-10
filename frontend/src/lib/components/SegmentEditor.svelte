@@ -1,21 +1,30 @@
 <script lang="ts">
-  import type { LeafSegment, Segment, SplitDirection } from "$lib/domain/model";
+  import {
+    drawerSideAllowance,
+    type DrawerSystem,
+    type LeafSegment,
+    type Segment,
+    type SplitDirection,
+  } from "$lib/domain/model";
 
   let {
     segment,
     dimensions,
-    onSplit,
-    onRemoveSplit,
+    boxDepth,
     panelThickness,
     frontVisible,
+    onSplit,
+    onRemoveSplit,
     onDimension,
     onContent,
     onCount,
+    onDrawerSystem,
     onFront,
     onFrontVisible,
   }: {
     segment: Segment | undefined;
     dimensions: { width: number; height: number };
+    boxDepth: number;
     panelThickness: number;
     frontVisible: boolean;
     onSplit: (
@@ -30,9 +39,17 @@
     ) => void;
     onContent: (content: LeafSegment["content"]) => void;
     onCount: (count: number) => void;
+    onDrawerSystem: (system: DrawerSystem) => void;
     onFront: (front: boolean) => void;
     onFrontVisible: (visible: boolean) => void;
   } = $props();
+
+  const drawerSystems: Array<{ value: DrawerSystem; label: string }> = [
+    { value: "skrzyniowa", label: "Klasyczna skrzyniowa" },
+    { value: "blum", label: "Blum" },
+    { value: "gtv", label: "GTV" },
+    { value: "rejs", label: "Rejs" },
+  ];
 
   let direction = $state<SplitDirection>("vertical");
   let measuredSegment = $state<"first" | "second">("first");
@@ -45,6 +62,19 @@
         panelThickness -
         100,
     ),
+  );
+  let drawerRows = $derived(
+    segment?.type === "leaf" &&
+      segment.content === "drawers" &&
+      segment.count > 0
+      ? Math.floor(dimensions.height / segment.count) - panelThickness
+      : 0,
+  );
+  let drawerWidth = $derived(
+    segment?.type === "leaf" && segment.content === "drawers"
+      ? dimensions.width -
+          2 * drawerSideAllowance(segment.drawerSystem, panelThickness)
+      : 0,
   );
 </script>
 
@@ -80,6 +110,26 @@
             oninput={(event) => onCount(Number(event.currentTarget.value))}
           />
         </label>
+      {/if}
+      {#if segment.content === "drawers"}
+        <label>
+          System szuflad
+          <select
+            value={segment.drawerSystem}
+            onchange={(event) =>
+              onDrawerSystem(event.currentTarget.value as DrawerSystem)}
+          >
+            {#each drawerSystems as system (system.value)}
+              <option value={system.value}>{system.label}</option>
+            {/each}
+          </select>
+        </label>
+        {#if segment.count > 0}
+          <p class="hint">
+            Front szuflady: {Math.round(drawerWidth)} × {Math.round(drawerRows)} mm
+            · głębokość BOX-a: {boxDepth} mm
+          </p>
+        {/if}
       {/if}
       <label class="check">
         <input
@@ -187,6 +237,9 @@
   .dimensions {
     font-weight: 700;
     color: #2e4639;
+  }
+  .hint {
+    font-size: 0.78rem;
   }
   label {
     display: grid;

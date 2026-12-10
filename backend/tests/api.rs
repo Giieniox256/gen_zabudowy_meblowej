@@ -5,7 +5,7 @@ use axum::{
 };
 use cabinet_api::{
     api,
-    domain::{Cabinet, Content, Segment},
+    domain::{Cabinet, CabinetBox, Content, Segment},
     services::{Project, ProjectInput},
     state::AppState,
 };
@@ -127,8 +127,14 @@ async fn module_catalog_generation_and_cut_list_preview_work_without_database_ac
     let generated: serde_json::Value =
         serde_json::from_slice(&to_bytes(generated.into_body(), usize::MAX).await.unwrap())
             .unwrap();
-    assert_eq!(generated["schemaVersion"], 2);
-    assert_eq!(generated["root"]["dimensionMm"], 573);
+    assert_eq!(generated["schemaVersion"], 3);
+    assert_eq!(
+        generated["boxes"]
+            .as_array()
+            .and_then(|boxes| boxes.first())
+            .and_then(|box_value| box_value["root"]["dimensionMm"].as_u64()),
+        Some(573)
+    );
 
     let preview = app
         .oneshot(
@@ -172,20 +178,25 @@ async fn project_crud_round_trip_with_test_database() {
     let input = ProjectInput {
         name: format!("Test {}", Uuid::new_v4()),
         cabinet: Cabinet {
-            schema_version: 2,
-            width: 1200,
-            height: 2100,
-            depth: 550,
-            panel_thickness: 18,
-            front_gap: 2,
+            schema_version: 3,
             material: "Płyta meblowa".into(),
             edge_overrides: Default::default(),
-            root: Segment::Leaf {
+            boxes: vec![CabinetBox {
                 id: Uuid::new_v4(),
-                content: Content::Shelves,
-                count: 2,
-                front: true,
-            },
+                name: "BOX 1".into(),
+                width: 1200,
+                height: 2100,
+                depth: 550,
+                panel_thickness: 18,
+                front_gap: 2,
+                root: Segment::Leaf {
+                    id: Uuid::new_v4(),
+                    content: Content::Shelves,
+                    count: 2,
+                    front: true,
+                    drawer_system: Default::default(),
+                },
+            }],
         },
     };
 

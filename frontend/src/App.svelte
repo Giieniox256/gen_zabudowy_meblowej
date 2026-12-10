@@ -2,21 +2,23 @@
   import CabinetPreview from "$lib/components/CabinetPreview.svelte";
   import DimensionForm from "$lib/components/DimensionForm.svelte";
   import SegmentEditor from "$lib/components/SegmentEditor.svelte";
-  import {
-    plannerApi,
-    type CutList,
-    type ModuleMetadata,
-  } from "$lib/api/planner";
+  import { plannerApi, type CutList } from "$lib/api/planner";
   import { projectsApi } from "$lib/api/projects";
   import { calculateLayout } from "$lib/domain/layout";
   import { createCutListCsv } from "$lib/domain/cutListCsv";
   import {
+    DEFAULT_CONTENT_COUNT,
     findSegment,
+    newBox,
     newCabinet,
     newLeaf,
+    updateBox,
     updateSegment,
     validateCabinet,
     type Cabinet,
+    type CabinetBox,
+    type ContentKind,
+    type DrawerSystem,
     type EdgeConfiguration,
     type Project,
     type SplitDirection,
@@ -28,30 +30,37 @@
   let savedSnapshot = $state(
     JSON.stringify({ name: "Nowa zabudowa", cabinet: initialCabinet }),
   );
-  let selectedId = $state(initialCabinet.root.id);
+  let selectedBoxId = $state(initialCabinet.boxes[0]?.id ?? "");
+  let selectedId = $state(initialCabinet.boxes[0]?.root.id ?? "");
   let projectId = $state("");
   let projectLoadRequest = 0;
   let projects = $state<Project[]>([]);
-  let modules = $state<ModuleMetadata[]>([]);
   let error = $state("");
   let notice = $state("");
   let busy = $state(false);
-  let moduleBusy = $state(false);
   let interiorMode = $state(false);
   let hiddenFrontIds = $state<Set<string>>(new Set());
-  let sidebarCollapsed = $state(false);
-  let shelfCount = $state(3);
-  let drawerCount = $state(4);
   let cutList = $state<CutList>();
   let cutListError = $state("");
 
-  let selected = $derived(findSegment(cabinet.root, selectedId));
-  let layout = $derived(calculateLayout(cabinet));
-  let selectedLayout = $derived(
-    layout.leaves.find((leaf) => leaf.id === selectedId) ??
-      layout.splits.find((split) => split.id === selectedId),
+  let selectedBox = $derived(
+    cabinet.boxes.find((box) => box.id === selectedBoxId) ?? cabinet.boxes[0],
   );
-  let frontLeaves = $derived(layout.leaves.filter((leaf) => leaf.front));
+  let selected = $derived(
+    selectedBox ? findSegment(selectedBox.root, selectedId) : undefined,
+  );
+  let selectedBoxLayout = $derived(
+    selectedBox ? calculateLayout(selectedBox) : undefined,
+  );
+  let selectedLayout = $derived(
+    selectedBoxLayout?.leaves.find((leaf) => leaf.id === selectedId) ??
+      selectedBoxLayout?.splits.find((split) => split.id === selectedId),
+  );
+  let frontLeaves = $derived(
+    cabinet.boxes.flatMap((box) =>
+      calculateLayout(box).leaves.filter((leaf) => leaf.front),
+    ),
+  );
   let hideAllFronts = $derived(
     frontLeaves.length > 0 &&
       frontLeaves.every((leaf) => hiddenFrontIds.has(leaf.id)),
@@ -73,26 +82,100 @@
   }
 
   function changeDimension(
-    key: "width" | "height" | "depth" | "panelThickness",
+    key: "width" | "height" | "depth" | "panelThickness" | "frontGap",
     value: number,
   ): void {
-    cabinet = { ...cabinet, [key]: value };
+    if (!selectedBox) return;
+    cabinet = updateBox(cabinet, selectedBox.id, (box) => ({
+      ...box,
+      [key]: value,
+    }));
   }
 
-  function changeContent(content: "empty" | "shelves" | "drawers"): void {
+  function nextBoxName(): string {
+    const highest = cabinet.boxes.reduce((maximum, box) => {
+      const match = /^BOX (\d+)$/.exec(box.name.trim());
+      return match ? Math.max(maximum, Number(match[1])) : maximum;
+    }, 0);
+    return `BOX ${highest + 1}`;
+  }
+
+  function addBox(): void {
+    if (cabinet.boxes.length >= 20) {
+      error = "Możliwość dodania maksymalnie 20 modułów BOX.";
+      return;
+    }
+    const template = selectedBox ?? cabinet.boxes[0];
+    const box = newBox(nextBoxName(), {
+      width: template?.width ?? 2000,
+      height: template?.height ?? 2400,
+      depth: template?.depth ?? 600,
+      panelThickness: template?.panelThickness ?? 18,
+      frontGap: template?.frontGap ?? 2,
+    });
+    cabinet = { ...cabinet, boxes: [...cabinet.boxes, box] };
+    selectedBoxId = box.id;
+    selectedId = box.root.id;
+    interiorMode = false;
+    notice = `Dodano ${box.name}.`;
+  }
+
+  function removeBox(): void {
+    if (cabinet.boxes.length <= 1 || !selectedBox) return;
+    if (
+      !window.confirm(
+        `Usunąć ${selectedBox.name} wraz z jego segmentami i frontami?`,
+      )
+    ) {
+      return;
+    }
+    const index = cabinet.boxes.findIndex((box) => box.id === selectedBox.id);
+    const nextBox = cabinet.boxes[index + 1] ?? cabinet.boxes[index - 1];
+    if (!nextBox) return;
     cabinet = {
       ...cabinet,
-      root: updateSegment(cabinet.root, selectedId, (segment) =>
+      boxes: cabinet.boxes.filter((box) => box.id !== selectedBox.id),
+    };
+    selectedBoxId = nextBox.id;
+    selectedId = nextBox.root.id;
+    interiorMode = false;
+    notice = "Moduł BOX został usunięty.";
+  }
+
+  function selectBox(box: CabinetBox): void {
+    selectedBoxId = box.id;
+    selectedId = box.root.id;
+    interiorMode = false;
+  }
+
+  function changeContent(content: ContentKind): void {
+    if (!selectedBox) return;
+    cabinet = updateBox(cabinet, selectedBox.id, (box) => ({
+      ...box,
+      root: updateSegment(box.root, selectedId, (segment) => {
+        if (segment.type !== "leaf") return segment;
+        const count =
+          content === "empty"
+            ? 0
+            : segment.count === 0
+              ? DEFAULT_CONTENT_COUNT
+              : segment.count;
+        return { ...segment, content, count };
+      }),
+    }));
+    if (content !== "empty") interiorMode = true;
+  }
+
+  function changeDrawerSystem(system: DrawerSystem): void {
+    if (!selectedBox) return;
+    cabinet = updateBox(cabinet, selectedBox.id, (box) => ({
+      ...box,
+      root: updateSegment(box.root, selectedId, (segment) =>
         segment.type === "leaf"
-          ? {
-              ...segment,
-              content,
-              count: content === "empty" ? 0 : segment.count,
-            }
+          ? { ...segment, drawerSystem: system }
           : segment,
       ),
-    };
-    if (content !== "empty") interiorMode = true;
+    }));
   }
 
   function split(
@@ -100,12 +183,12 @@
     measuredSegment: "first" | "second",
     dimensionMm: number,
   ): void {
-    if (selected?.type !== "leaf") return;
+    if (!selectedBox || selected?.type !== "leaf") return;
     const available =
       (direction === "vertical"
         ? selectedLayout?.width
         : selectedLayout?.height) ?? 0;
-    const other = available - cabinet.panelThickness - dimensionMm;
+    const other = available - selectedBox.panelThickness - dimensionMm;
     if (!Number.isInteger(dimensionMm) || dimensionMm < 100 || other < 100) {
       error = "Wymiar musi pozostawić co najmniej 100 mm dla obu segmentów.";
       return;
@@ -120,9 +203,9 @@
     }
     const first = newLeaf();
     const second = newLeaf();
-    cabinet = {
-      ...cabinet,
-      root: updateSegment(cabinet.root, selectedId, () => ({
+    cabinet = updateBox(cabinet, selectedBox.id, (box) => ({
+      ...box,
+      root: updateSegment(box.root, selectedId, () => ({
         type: "split",
         id: crypto.randomUUID(),
         direction,
@@ -131,7 +214,7 @@
         first,
         second,
       })),
-    };
+    }));
     selectedId = first.id;
     interiorMode = false;
   }
@@ -140,18 +223,20 @@
     measuredSegment: "first" | "second",
     dimensionMm: number,
   ): void {
-    cabinet = {
-      ...cabinet,
-      root: updateSegment(cabinet.root, selectedId, (segment) =>
+    if (!selectedBox) return;
+    cabinet = updateBox(cabinet, selectedBox.id, (box) => ({
+      ...box,
+      root: updateSegment(box.root, selectedId, (segment) =>
         segment.type === "split"
           ? { ...segment, measuredSegment, dimensionMm }
           : segment,
       ),
-    };
+    }));
   }
 
   function removeSplit(): void {
     if (
+      !selectedBox ||
       selected?.type !== "split" ||
       !window.confirm(
         "Usunięcie podziału usunie również konfigurację segmentów potomnych. Kontynuować?",
@@ -160,16 +245,16 @@
       return;
     }
     const leaf = newLeaf();
-    cabinet = {
-      ...cabinet,
-      root: updateSegment(cabinet.root, selectedId, () => leaf),
-    };
+    cabinet = updateBox(cabinet, selectedBox.id, (box) => ({
+      ...box,
+      root: updateSegment(box.root, selectedId, () => leaf),
+    }));
     selectedId = leaf.id;
     interiorMode = false;
   }
 
   async function save(): Promise<void> {
-    if (busy || moduleBusy) return;
+    if (busy) return;
     error = "";
     notice = "";
     if (!projectName.trim()) {
@@ -192,6 +277,8 @@
       if (JSON.stringify({ name: projectName, cabinet }) === submittedDraft) {
         projectName = saved.name;
         cabinet = saved.cabinet;
+        selectedBoxId = saved.cabinet.boxes[0]?.id ?? selectedBoxId;
+        selectedId = saved.cabinet.boxes[0]?.root.id ?? selectedId;
       }
       savedSnapshot = JSON.stringify({
         name: saved.name,
@@ -210,7 +297,7 @@
   }
 
   async function loadProject(id: string): Promise<void> {
-    if (!id || busy || moduleBusy) return;
+    if (!id || busy) return;
     if (
       dirty &&
       !window.confirm("Masz niezapisane zmiany. Otworzyć inny projekt?")
@@ -234,7 +321,8 @@
       projectId = loaded.id;
       projectName = loaded.name;
       cabinet = loaded.cabinet;
-      selectedId = loaded.cabinet.root.id;
+      selectedBoxId = loaded.cabinet.boxes[0]?.id ?? "";
+      selectedId = loaded.cabinet.boxes[0]?.root.id ?? "";
       hiddenFrontIds = new Set();
       savedSnapshot = JSON.stringify({
         name: loaded.name,
@@ -252,20 +340,17 @@
   }
 
   async function deleteProject(): Promise<void> {
-    if (
-      !projectId ||
-      busy ||
-      moduleBusy ||
-      !window.confirm("Usunąć zapisany projekt?")
-    )
+    if (!projectId || busy || !window.confirm("Usunąć zapisany projekt?")) {
       return;
+    }
     projectLoadRequest += 1;
     try {
       await projectsApi.remove(projectId);
       projectId = "";
       projectName = "Nowa zabudowa";
       cabinet = newCabinet();
-      selectedId = cabinet.root.id;
+      selectedBoxId = cabinet.boxes[0]?.id ?? "";
+      selectedId = cabinet.boxes[0]?.root.id ?? "";
       hiddenFrontIds = new Set();
       savedSnapshot = JSON.stringify({ name: projectName, cabinet });
       await refreshProjects();
@@ -275,57 +360,6 @@
         reason instanceof Error
           ? reason.message
           : "Nie udało się usunąć projektu.";
-    }
-  }
-
-  async function applyModule(moduleId: string): Promise<void> {
-    if (busy || moduleBusy) return;
-    if (
-      dirty &&
-      !window.confirm("Masz niezapisane zmiany. Zastąpić bieżącą konfigurację?")
-    ) {
-      return;
-    }
-    projectLoadRequest += 1;
-    const draftAtStart = JSON.stringify({ name: projectName, cabinet });
-    moduleBusy = true;
-    error = "";
-    try {
-      const generated = await plannerApi.generate(moduleId, {
-        width: cabinet.width,
-        height: cabinet.height,
-        depth: cabinet.depth,
-        panelThickness: cabinet.panelThickness,
-        frontGap: cabinet.frontGap,
-        shelfCount,
-        drawerCount,
-      });
-      if (
-        JSON.stringify({ name: projectName, cabinet }) !== draftAtStart &&
-        !window.confirm(
-          "Konfiguracja zmieniła się podczas generowania modułu. Zastąpić ją wynikiem?",
-        )
-      ) {
-        return;
-      }
-      cabinet = generated;
-      selectedId = cabinet.root.id;
-      projectId = "";
-      projectName = "Nowa zabudowa";
-      savedSnapshot = JSON.stringify({
-        name: projectName,
-        cabinet: initialCabinet,
-      });
-      interiorMode = false;
-      hiddenFrontIds = new Set();
-      notice = "Wygenerowano konfigurację modułu.";
-    } catch (reason) {
-      error =
-        reason instanceof Error
-          ? reason.message
-          : "Nie udało się wygenerować modułu.";
-    } finally {
-      moduleBusy = false;
     }
   }
 
@@ -382,23 +416,12 @@
 
   $effect(() => {
     void refreshProjects();
-    void plannerApi
-      .modules()
-      .then((catalog) => (modules = catalog))
-      .catch((reason: unknown) => {
-        error =
-          reason instanceof Error
-            ? reason.message
-            : "Nie udało się pobrać katalogu modułów.";
-      });
   });
 
   $effect(() => {
     const snapshot = cabinet;
     cutList = undefined;
-    if (validationError) {
-      return;
-    }
+    if (validationError) return;
     let cancelled = false;
     cutListError = "";
     void plannerApi
@@ -435,147 +458,92 @@
       >
       <button
         class="save-button"
-        disabled={busy || moduleBusy || !!validationError}
+        disabled={busy || !!validationError}
         onclick={save}>{busy ? "Zapisywanie…" : "Zapisz projekt"}</button
       >
     </div>
   </header>
 
-  <section class="intro">
-    <div>
-      <p class="eyebrow">PROJEKTANT ZABUDOWY · 2D</p>
-      <h1>Twoja przestrzeń,<br /><em>dobrze zaprojektowana.</em></h1>
-    </div>
-    <p class="intro-copy">
-      Skonfiguruj wymiary, podziel wnętrze i dopasuj układ do swoich potrzeb.
-    </p>
-  </section>
-
-  <div class="workspace" class:sidebar-collapsed={sidebarCollapsed}>
-    {#if !sidebarCollapsed}
-      <aside class="panel left-panel" aria-label="Katalog modułów i projekty">
-        <div class="panel-heading">
-          <span class="step">01</span>
-          <h2>Moduły szaf</h2>
-        </div>
-        <div class="module-list">
-          {#each modules as module (module.id)}
-            <button
-              class="module-card"
-              disabled={moduleBusy}
-              onclick={() => void applyModule(module.id)}
-            >
-              <svg class="module-sketch" viewBox="0 0 34 42" aria-hidden="true">
-                <rect x="3" y="2" width="28" height="38" rx="2" />
-                {#if module.id === "mixed"}
-                  <line x1="17" y1="3" x2="17" y2="39" />
-                  <line x1="18" y1="25" x2="30" y2="25" />
-                  <line x1="18" y1="32" x2="30" y2="32" />
-                {:else if module.id === "drawers"}
-                  <line x1="4" y1="12" x2="30" y2="12" />
-                  <line x1="4" y1="22" x2="30" y2="22" />
-                  <line x1="4" y1="32" x2="30" y2="32" />
-                {:else}
-                  <line x1="4" y1="14" x2="30" y2="14" />
-                  <line x1="4" y1="26" x2="30" y2="26" />
-                {/if}
-              </svg>
-              <span>
-                <strong>{module.name}</strong>
-                <small>{module.description}</small>
-                <small
-                  >Parametry: {module.parameters
-                    .map((item) => item.label)
-                    .join(", ")}</small
-                >
-              </span>
-            </button>
-          {/each}
-        </div>
-        <label class="field-label"
-          >Początkowa liczba półek
-          <input
-            type="number"
-            min="0"
-            max="20"
-            value={shelfCount}
-            oninput={(event) =>
-              (shelfCount = Number(event.currentTarget.value))}
-          />
-        </label>
-        <label class="field-label"
-          >Początkowa liczba szuflad
-          <input
-            type="number"
-            min="0"
-            max="20"
-            value={drawerCount}
-            oninput={(event) =>
-              (drawerCount = Number(event.currentTarget.value))}
-          />
-        </label>
-        <div class="separator"></div>
-        <div class="panel-heading">
-          <span class="step">02</span>
-          <h2>Projekt</h2>
-        </div>
-        <label class="field-label"
-          >Nazwa projektu
-          <input
-            value={projectName}
-            maxlength="100"
-            oninput={(event) => (projectName = event.currentTarget.value)}
-          />
-        </label>
-        <label class="field-label"
-          >Otwórz zapisany
-          <select
-            value={projectId}
-            onchange={(event) => void loadProject(event.currentTarget.value)}
+  <div class="workspace">
+    <aside class="panel left-panel" aria-label="Moduły BOX i projekt">
+      <div class="panel-heading">
+        <h2>Moduły BOX</h2>
+      </div>
+      <div class="box-list">
+        {#each cabinet.boxes as box (box.id)}
+          <button
+            class="box-card"
+            class:active={box.id === selectedBoxId}
+            aria-current={box.id === selectedBoxId ? "true" : undefined}
+            onclick={() => selectBox(box)}
           >
-            <option value="">Wybierz projekt…</option>
-            {#each projects as project (project.id)}
-              <option value={project.id}>{project.name}</option>
-            {/each}
-          </select>
-        </label>
-        {#if projectId}<button class="delete-button" onclick={deleteProject}
-            >Usuń projekt</button
-          >{/if}
-        <div class="separator"></div>
+            <strong>{box.name}</strong>
+            <small>{box.width} × {box.height} × {box.depth} mm</small>
+          </button>
+        {/each}
+      </div>
+      <button class="add-box-button" onclick={addBox}
+        >+ Dodaj pusty BOX obok</button
+      >
+      {#if cabinet.boxes.length > 1}
+        <button class="delete-button" onclick={removeBox}
+          >Usuń {selectedBox?.name ?? "wybrany BOX"}</button
+        >
+      {/if}
+      <div class="separator"></div>
+      {#if selectedBox}
         <div class="panel-heading">
-          <span class="step">03</span>
-          <h2>Wymiary</h2>
+          <h2>Wymiary {selectedBox.name}</h2>
         </div>
-        <DimensionForm {cabinet} onChange={changeDimension} />
-        <label class="field-label"
-          >Materiał
-          <input
-            value={cabinet.material}
-            maxlength="100"
-            oninput={(event) =>
-              (cabinet = { ...cabinet, material: event.currentTarget.value })}
-          />
-        </label>
-      </aside>
-    {/if}
+        <DimensionForm box={selectedBox} onChange={changeDimension} />
+      {/if}
+      <label class="field-label"
+        >Materiał
+        <input
+          value={cabinet.material}
+          maxlength="100"
+          oninput={(event) =>
+            (cabinet = { ...cabinet, material: event.currentTarget.value })}
+        />
+      </label>
+      <div class="separator"></div>
+      <div class="panel-heading">
+        <h2>Projekt</h2>
+      </div>
+      <label class="field-label"
+        >Nazwa projektu
+        <input
+          value={projectName}
+          maxlength="100"
+          oninput={(event) => (projectName = event.currentTarget.value)}
+        />
+      </label>
+      <label class="field-label"
+        >Otwórz zapisany
+        <select
+          value={projectId}
+          onchange={(event) => void loadProject(event.currentTarget.value)}
+        >
+          <option value="">Wybierz projekt…</option>
+          {#each projects as project (project.id)}
+            <option value={project.id}>{project.name}</option>
+          {/each}
+        </select>
+      </label>
+      {#if projectId}<button class="delete-button" onclick={deleteProject}
+          >Usuń projekt</button
+        >{/if}
+    </aside>
 
     <section class="canvas-panel" aria-label="Podgląd zabudowy">
       <div class="canvas-toolbar">
-        <button
-          class="toolbar-button"
-          aria-expanded={!sidebarCollapsed}
-          aria-label={sidebarCollapsed ? "Pokaż katalog" : "Ukryj katalog"}
-          onclick={() => (sidebarCollapsed = !sidebarCollapsed)}
-          >{sidebarCollapsed ? "Pokaż moduły" : "Ukryj moduły"}</button
-        >
         <span class="status-dot"></span>
         <span>{interiorMode ? "WNĘTRZE" : "PODGLĄD NA ŻYWO"} · MM</span>
         <button
           class="toolbar-button"
           onclick={() => (interiorMode = !interiorMode)}
           disabled={!selectedLayout}
-          >{interiorMode ? "Cała szafa" : "Powiększ wnętrze"}</button
+          >{interiorMode ? "Cała zabudowa" : "Powiększ wnętrze"}</button
         >
         <button class="toolbar-button" onclick={toggleAllFronts}
           >{hideAllFronts ? "Pokaż fronty" : "Ukryj fronty"}</button
@@ -583,12 +551,14 @@
       </div>
       <div class="canvas">
         <CabinetPreview
-          {cabinet}
+          boxes={cabinet.boxes}
+          {selectedBoxId}
           {selectedId}
           {interiorMode}
           {hiddenFrontIds}
-          onSelect={(id) => {
-            selectedId = id;
+          onSelect={(boxId, segmentId) => {
+            selectedBoxId = boxId;
+            selectedId = segmentId;
             interiorMode = true;
           }}
         />
@@ -597,7 +567,6 @@
 
     <aside class="panel right-panel">
       <div class="panel-heading">
-        <span class="step">04</span>
         <h2>Wnętrze i segment</h2>
       </div>
       <SegmentEditor
@@ -606,7 +575,8 @@
           width: selectedLayout?.width ?? 0,
           height: selectedLayout?.height ?? 0,
         }}
-        panelThickness={cabinet.panelThickness}
+        boxDepth={selectedBox?.depth ?? 0}
+        panelThickness={selectedBox?.panelThickness ?? 18}
         frontVisible={selected?.type === "leaf" &&
           !hiddenFrontIds.has(selected.id)}
         onSplit={split}
@@ -614,13 +584,15 @@
         onDimension={updateSplitDimension}
         onContent={changeContent}
         onCount={(count) => {
-          cabinet = {
-            ...cabinet,
-            root: updateSegment(cabinet.root, selectedId, (segment) =>
+          if (!selectedBox) return;
+          cabinet = updateBox(cabinet, selectedBox.id, (box) => ({
+            ...box,
+            root: updateSegment(box.root, selectedId, (segment) =>
               segment.type === "leaf" ? { ...segment, count } : segment,
             ),
-          };
+          }));
         }}
+        onDrawerSystem={changeDrawerSystem}
         onFront={(front) => {
           if (
             !front &&
@@ -629,12 +601,13 @@
           ) {
             return;
           }
-          cabinet = {
-            ...cabinet,
-            root: updateSegment(cabinet.root, selectedId, (segment) =>
+          if (!selectedBox) return;
+          cabinet = updateBox(cabinet, selectedBox.id, (box) => ({
+            ...box,
+            root: updateSegment(box.root, selectedId, (segment) =>
               segment.type === "leaf" ? { ...segment, front } : segment,
             ),
-          };
+          }));
           const updated = new Set(hiddenFrontIds);
           updated.delete(selectedId);
           hiddenFrontIds = updated;
@@ -700,7 +673,7 @@
                   <td>
                     <label class="edge-select">
                       <span class="visually-hidden"
-                        >Okleina krawędzi {["przód", "tył", "lewa", "prawej"][
+                        >Okleina krawędzi {["przód", "tył", "lewa", "prawa"][
                           index
                         ]}</span
                       >
@@ -746,9 +719,4 @@
   {#if validationError}<p class="message error" role="alert">
       {validationError}
     </p>{/if}
-  <footer>
-    <span>FORMA STUDIO</span><span
-      >Projektowanie zaczyna się od dobrego planu.</span
-    >
-  </footer>
 </main>

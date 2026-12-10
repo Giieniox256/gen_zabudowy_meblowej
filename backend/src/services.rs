@@ -171,27 +171,32 @@ pub async fn delete(state: &AppState, id: Uuid) -> Result<(), AppError> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::domain::{Content, Segment};
+    use crate::domain::{CabinetBox, Content, Segment};
 
     #[test]
     fn validates_project_names() {
         let input = ProjectInput {
             name: " ".into(),
             cabinet: Cabinet {
-                schema_version: 2,
-                width: 1000,
-                height: 2000,
-                depth: 500,
-                panel_thickness: 18,
-                front_gap: 2,
+                schema_version: 3,
                 material: "Płyta meblowa".into(),
                 edge_overrides: Default::default(),
-                root: Segment::Leaf {
+                boxes: vec![CabinetBox {
                     id: Uuid::new_v4(),
-                    content: Content::Empty,
-                    count: 0,
-                    front: false,
-                },
+                    name: "BOX 1".into(),
+                    width: 1000,
+                    height: 2000,
+                    depth: 500,
+                    panel_thickness: 18,
+                    front_gap: 2,
+                    root: Segment::Leaf {
+                        id: Uuid::new_v4(),
+                        content: Content::Empty,
+                        count: 0,
+                        front: false,
+                        drawer_system: Default::default(),
+                    },
+                }],
             },
         };
         assert!(validate_input(&input).is_err());

@@ -20,8 +20,8 @@ export interface ModuleParameters {
   depth: number;
   panelThickness: number;
   frontGap: number;
-  shelfCount: number;
-  drawerCount: number;
+  shelfCount?: number;
+  drawerCount?: number;
 }
 
 export interface EdgeBanding {
