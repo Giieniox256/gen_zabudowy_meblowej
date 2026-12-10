@@ -83,6 +83,81 @@ async fn malformed_json_is_returned_using_the_api_error_shape() {
 }
 
 #[tokio::test]
+async fn module_catalog_generation_and_cut_list_preview_work_without_database_access() {
+    let pool = PgPoolOptions::new()
+        .connect_lazy("postgres://forma:forma@127.0.0.1/forma")
+        .unwrap();
+    let app: Router = api::routes().with_state(AppState { pool });
+
+    let catalog = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri("/api/modules")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(catalog.status(), StatusCode::OK);
+    let catalog: serde_json::Value =
+        serde_json::from_slice(&to_bytes(catalog.into_body(), usize::MAX).await.unwrap()).unwrap();
+    assert_eq!(catalog.as_array().map(Vec::len), Some(5));
+    assert!(
+        catalog[0]["parameters"]
+            .as_array()
+            .is_some_and(|parameters| !parameters.is_empty())
+    );
+
+    let generated = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/modules/mixed/generate")
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    r#"{"width":1200,"height":2100,"depth":550,"panelThickness":18,"frontGap":2,"shelfCount":3,"drawerCount":4}"#,
+                ))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(generated.status(), StatusCode::OK);
+    let generated: serde_json::Value =
+        serde_json::from_slice(&to_bytes(generated.into_body(), usize::MAX).await.unwrap())
+            .unwrap();
+    assert_eq!(generated["schemaVersion"], 2);
+    assert_eq!(generated["root"]["dimensionMm"], 573);
+
+    let preview = app
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/cut-list/preview")
+                .header("content-type", "application/json")
+                .body(Body::from(generated.to_string()))
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(preview.status(), StatusCode::OK);
+    let preview: serde_json::Value =
+        serde_json::from_slice(&to_bytes(preview.into_body(), usize::MAX).await.unwrap()).unwrap();
+    assert!(
+        preview["items"]
+            .as_array()
+            .is_some_and(|items| !items.is_empty())
+    );
+    assert!(preview["edgeSummary"].is_array());
+    assert!(
+        preview["items"][0]["memberIds"]
+            .as_array()
+            .is_some_and(|ids| !ids.is_empty())
+    );
+}
+
+#[tokio::test]
 #[ignore = "requires TEST_DATABASE_URL pointing to a disposable PostgreSQL database"]
 async fn project_crud_round_trip_with_test_database() {
     let database_url = std::env::var("TEST_DATABASE_URL")
@@ -97,11 +172,14 @@ async fn project_crud_round_trip_with_test_database() {
     let input = ProjectInput {
         name: format!("Test {}", Uuid::new_v4()),
         cabinet: Cabinet {
+            schema_version: 2,
             width: 1200,
             height: 2100,
             depth: 550,
             panel_thickness: 18,
             front_gap: 2,
+            material: "Płyta meblowa".into(),
+            edge_overrides: Default::default(),
             root: Segment::Leaf {
                 id: Uuid::new_v4(),
                 content: Content::Shelves,
@@ -141,6 +219,25 @@ async fn project_crud_round_trip_with_test_database() {
     let fetched: Project =
         serde_json::from_slice(&to_bytes(fetched.into_body(), usize::MAX).await.unwrap()).unwrap();
     assert_eq!(fetched.id, created.id);
+
+    let cut_list = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri(format!("/api/projects/{}/cut-list", created.id))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(cut_list.status(), StatusCode::OK);
+    let cut_list: serde_json::Value =
+        serde_json::from_slice(&to_bytes(cut_list.into_body(), usize::MAX).await.unwrap()).unwrap();
+    assert!(
+        cut_list["items"]
+            .as_array()
+            .is_some_and(|items| !items.is_empty())
+    );
 
     let update = ProjectInput {
         name: "Updated integration project".into(),

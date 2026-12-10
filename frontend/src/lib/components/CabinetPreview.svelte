@@ -5,20 +5,33 @@
   let {
     cabinet,
     selectedId,
+    interiorMode,
+    hiddenFrontIds,
     onSelect,
   }: {
     cabinet: Cabinet;
     selectedId: string;
+    interiorMode: boolean;
+    hiddenFrontIds: Set<string>;
     onSelect: (id: string) => void;
   } = $props();
 
-  let layout = $derived(calculateLayout(cabinet));
   const padding = 140;
+  let layout = $derived(calculateLayout(cabinet));
+  let focused = $derived(
+    layout.leaves.find((leaf) => leaf.id === selectedId) ??
+      layout.splits.find((split) => split.id === selectedId),
+  );
+  let viewBox = $derived(
+    interiorMode && focused
+      ? `${focused.x - 24} ${focused.y - 24} ${focused.width + 48} ${focused.height + 48}`
+      : `-${padding} -${padding} ${cabinet.width + padding * 2} ${cabinet.height + padding * 2}`,
+  );
 </script>
 
 <svg
   class="preview"
-  viewBox={`-${padding} -${padding} ${cabinet.width + padding * 2} ${cabinet.height + padding * 2}`}
+  {viewBox}
   role="img"
   aria-label={`Podgląd zabudowy ${cabinet.width} na ${cabinet.height} milimetrów`}
 >
@@ -69,7 +82,7 @@
       {#each shelfLines(leaf) as y (`${leaf.id}-${y}`)}
         <line x1={leaf.x + 5} x2={leaf.x + leaf.width - 5} {y} class="shelf" />
       {/each}
-      {#each drawerRects(leaf) as drawer (`${leaf.id}-${drawer.y}`)}
+      {#each drawerRects(leaf, cabinet.panelThickness) as drawer (`${leaf.id}-${drawer.y}`)}
         <g>
           <rect
             x={drawer.x}
@@ -88,7 +101,7 @@
           />
         </g>
       {/each}
-      {#if leaf.front}
+      {#if leaf.front && !hiddenFrontIds.has(leaf.id)}
         <rect
           x={leaf.x + cabinet.frontGap}
           y={leaf.y + cabinet.frontGap}
@@ -96,6 +109,11 @@
           height={leaf.height - 2 * cabinet.frontGap}
           class="front-face"
         />
+      {/if}
+      {#if leaf.front && hiddenFrontIds.has(leaf.id)}
+        <text x={leaf.x + 12} y={leaf.y + 32} class="hidden-front-label">
+          ◌ Front ukryty
+        </text>
       {/if}
     </g>
   {/each}
@@ -136,6 +154,16 @@
   >
     {cabinet.width} mm
   </text>
+  {#if interiorMode && focused}
+    <text
+      x={focused.x + focused.width / 2}
+      y={focused.y - 8}
+      text-anchor="middle"
+      class="dimension"
+    >
+      Wnętrze: {Math.round(focused.width)} × {Math.round(focused.height)} mm
+    </text>
+  {/if}
   <text
     x="-78"
     y={cabinet.height / 2}
@@ -174,6 +202,13 @@
     fill-opacity: 0.2;
     stroke: #648570;
     stroke-width: 2;
+    pointer-events: none;
+  }
+  .hidden-front-label {
+    fill: #8a6041;
+    font:
+      24px system-ui,
+      sans-serif;
     pointer-events: none;
   }
   .divider {

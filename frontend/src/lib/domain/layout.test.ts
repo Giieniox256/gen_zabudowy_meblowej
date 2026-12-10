@@ -3,16 +3,20 @@ import { calculateLayout, drawerRects, shelfLines } from "./layout";
 import { validateCabinet, type Cabinet } from "./model";
 
 const cabinet: Cabinet = {
+  schemaVersion: 2,
   width: 1000,
   height: 1800,
   depth: 500,
   panelThickness: 18,
   frontGap: 2,
+  material: "Płyta meblowa",
+  edgeOverrides: {},
   root: {
     type: "split",
     id: "split",
     direction: "vertical",
-    ratio: 0.5,
+    measuredSegment: "first",
+    dimensionMm: 473,
     first: {
       type: "leaf",
       id: "left",
@@ -51,6 +55,37 @@ describe("calculateLayout", () => {
       drawerRects(layout.leaves[1])[1].y,
     );
   });
+
+  it("keeps the selected second segment's absolute dimension", () => {
+    const horizontal: Cabinet = {
+      ...cabinet,
+      root: {
+        type: "split",
+        id: "horizontal",
+        direction: "horizontal",
+        measuredSegment: "second",
+        dimensionMm: 600,
+        first: {
+          type: "leaf",
+          id: "top",
+          content: "empty",
+          count: 0,
+          front: false,
+        },
+        second: {
+          type: "leaf",
+          id: "bottom",
+          content: "empty",
+          count: 0,
+          front: false,
+        },
+      },
+    };
+    const result = calculateLayout(horizontal);
+    expect(result.leaves[1].height).toBe(600);
+    expect(result.dividers[0].height).toBe(18);
+    expect(validateCabinet(horizontal)).toBeUndefined();
+  });
 });
 
 describe("validateCabinet", () => {
@@ -69,5 +104,47 @@ describe("validateCabinet", () => {
       },
     };
     expect(validateCabinet(invalidCabinet)).toContain("Liczba półek");
+  });
+
+  it("rejects drawer counts that cannot fit a usable drawer box", () => {
+    const invalidDrawers: Cabinet = {
+      ...cabinet,
+      width: 300,
+      height: 300,
+      depth: 200,
+      panelThickness: 40,
+      root: {
+        type: "leaf",
+        id: "drawers",
+        content: "drawers",
+        count: 20,
+        front: false,
+      },
+    };
+    expect(validateCabinet(invalidDrawers)).toContain("Szuflady");
+  });
+
+  it("rejects shelf counts that would overlap in a short segment", () => {
+    const invalidShelves: Cabinet = {
+      ...cabinet,
+      width: 500,
+      height: 300,
+      depth: 400,
+      panelThickness: 40,
+      root: {
+        type: "leaf",
+        id: "shelves",
+        content: "shelves",
+        count: 4,
+        front: false,
+      },
+    };
+    expect(validateCabinet(invalidShelves)).toContain("Półki");
+  });
+
+  it("validates the material name", () => {
+    expect(validateCabinet({ ...cabinet, material: " " })).toContain(
+      "Nazwa materiału",
+    );
   });
 });

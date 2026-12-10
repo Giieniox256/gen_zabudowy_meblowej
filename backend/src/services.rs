@@ -1,6 +1,10 @@
 use uuid::Uuid;
 
-use crate::{domain::Cabinet, error::AppError, state::AppState};
+use crate::{
+    domain::{Cabinet, CutList, ModuleParameters, generate_cut_list, generate_module, modules},
+    error::AppError,
+    state::AppState,
+};
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -29,6 +33,12 @@ fn validate_input(input: &ProjectInput) -> Result<(), AppError> {
     input.cabinet.validate()
 }
 
+fn decode_cabinet(value: serde_json::Value) -> Result<Cabinet, AppError> {
+    let mut cabinet: Cabinet = serde_json::from_value(value)?;
+    cabinet.migrate_legacy()?;
+    Ok(cabinet)
+}
+
 #[tracing::instrument(skip(state))]
 pub async fn list(state: &AppState) -> Result<Vec<Project>, AppError> {
     let rows = sqlx::query!(
@@ -39,7 +49,7 @@ pub async fn list(state: &AppState) -> Result<Vec<Project>, AppError> {
     .await?;
     rows.into_iter()
         .map(|row| {
-            let cabinet = serde_json::from_value(row.cabinet)?;
+            let cabinet = decode_cabinet(row.cabinet)?;
             Ok(Project {
                 id: row.id,
                 name: row.name,
@@ -61,7 +71,7 @@ pub async fn get(state: &AppState, id: Uuid) -> Result<Project, AppError> {
     .fetch_optional(&state.pool)
     .await?
     .ok_or(AppError::NotFound)?;
-    let cabinet = serde_json::from_value(row.cabinet)?;
+    let cabinet = decode_cabinet(row.cabinet)?;
     Ok(Project {
         id: row.id,
         name: row.name,
@@ -72,7 +82,8 @@ pub async fn get(state: &AppState, id: Uuid) -> Result<Project, AppError> {
 }
 
 #[tracing::instrument(skip(state, input))]
-pub async fn create(state: &AppState, input: ProjectInput) -> Result<Project, AppError> {
+pub async fn create(state: &AppState, mut input: ProjectInput) -> Result<Project, AppError> {
+    input.cabinet.migrate_legacy()?;
     validate_input(&input)?;
     let name = input.name.trim();
     let cabinet = serde_json::to_value(&input.cabinet)?;
@@ -88,14 +99,19 @@ pub async fn create(state: &AppState, input: ProjectInput) -> Result<Project, Ap
     Ok(Project {
         id: row.id,
         name: row.name,
-        cabinet: serde_json::from_value(row.cabinet)?,
+        cabinet: decode_cabinet(row.cabinet)?,
         created_at: row.created_at,
         updated_at: row.updated_at,
     })
 }
 
 #[tracing::instrument(skip(state, input))]
-pub async fn update(state: &AppState, id: Uuid, input: ProjectInput) -> Result<Project, AppError> {
+pub async fn update(
+    state: &AppState,
+    id: Uuid,
+    mut input: ProjectInput,
+) -> Result<Project, AppError> {
+    input.cabinet.migrate_legacy()?;
     validate_input(&input)?;
     let cabinet = serde_json::to_value(&input.cabinet)?;
     let row = sqlx::query!(
@@ -112,10 +128,33 @@ pub async fn update(state: &AppState, id: Uuid, input: ProjectInput) -> Result<P
     Ok(Project {
         id: row.id,
         name: row.name,
-        cabinet: serde_json::from_value(row.cabinet)?,
+        cabinet: decode_cabinet(row.cabinet)?,
         created_at: row.created_at,
         updated_at: row.updated_at,
     })
+}
+
+pub fn module_catalog() -> Vec<crate::domain::ModuleMetadata> {
+    modules()
+}
+
+pub fn generate_module_configuration(
+    module_id: &str,
+    parameters: ModuleParameters,
+) -> Result<Cabinet, AppError> {
+    generate_module(module_id, parameters)
+}
+
+pub fn preview_cut_list(mut cabinet: Cabinet) -> Result<CutList, AppError> {
+    cabinet.migrate_legacy()?;
+    cabinet.validate()?;
+    Ok(generate_cut_list(&cabinet))
+}
+
+#[tracing::instrument(skip(state))]
+pub async fn project_cut_list(state: &AppState, id: Uuid) -> Result<CutList, AppError> {
+    let project = get(state, id).await?;
+    preview_cut_list(project.cabinet)
 }
 
 #[tracing::instrument(skip(state))]
@@ -139,11 +178,14 @@ mod tests {
         let input = ProjectInput {
             name: " ".into(),
             cabinet: Cabinet {
+                schema_version: 2,
                 width: 1000,
                 height: 2000,
                 depth: 500,
                 panel_thickness: 18,
                 front_gap: 2,
+                material: "Płyta meblowa".into(),
+                edge_overrides: Default::default(),
                 root: Segment::Leaf {
                     id: Uuid::new_v4(),
                     content: Content::Empty,

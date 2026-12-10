@@ -1,11 +1,19 @@
 export type ContentKind = "empty" | "shelves" | "drawers";
 export type SplitDirection = "vertical" | "horizontal";
+export type EdgeBanding = { code: string; thicknessMm: number };
+export type EdgeConfiguration = [
+  EdgeBanding | null,
+  EdgeBanding | null,
+  EdgeBanding | null,
+  EdgeBanding | null,
+];
 
 export interface LeafSegment {
   type: "leaf";
   id: string;
   content: ContentKind;
   count: number;
+  /** Presence of the production front. Its visibility is view state, not project data. */
   front: boolean;
 }
 
@@ -13,7 +21,8 @@ export interface SplitSegment {
   type: "split";
   id: string;
   direction: SplitDirection;
-  ratio: number;
+  measuredSegment: "first" | "second";
+  dimensionMm: number;
   first: Segment;
   second: Segment;
 }
@@ -21,11 +30,14 @@ export interface SplitSegment {
 export type Segment = LeafSegment | SplitSegment;
 
 export interface Cabinet {
+  schemaVersion: number;
   width: number;
   height: number;
   depth: number;
   panelThickness: number;
   frontGap: number;
+  material: string;
+  edgeOverrides: Record<string, EdgeConfiguration>;
   root: Segment;
 }
 
@@ -52,11 +64,14 @@ export function newLeaf(): LeafSegment {
 
 export function newCabinet(): Cabinet {
   return {
+    schemaVersion: 2,
     width: 2000,
     height: 2400,
     depth: 600,
     panelThickness: 18,
     frontGap: 2,
+    material: "Płyta meblowa",
+    edgeOverrides: {},
     root: newLeaf(),
   };
 }
@@ -121,6 +136,24 @@ export function validateCabinet(cabinet: Cabinet): string | undefined {
   ) {
     return "Odstęp frontu musi wynosić od 0 do 20 mm.";
   }
+  if (!cabinet.material.trim() || cabinet.material.length > 100) {
+    return "Nazwa materiału musi mieć od 1 do 100 znaków.";
+  }
+  if (
+    Object.values(cabinet.edgeOverrides).some((edges) =>
+      edges.some(
+        (edge) =>
+          edge !== null &&
+          (!edge.code.trim() ||
+            edge.code.length > 32 ||
+            !Number.isInteger(edge.thicknessMm) ||
+            edge.thicknessMm < 1 ||
+            edge.thicknessMm > 5),
+      ),
+    )
+  ) {
+    return "Parametry okleiny są nieprawidłowe.";
+  }
   const ids = new Set<string>();
   const check = (
     segment: Segment,
@@ -141,22 +174,36 @@ export function validateCabinet(cabinet: Cabinet): string | undefined {
       ) {
         return "Liczba półek lub szuflad musi wynosić od 0 do 20.";
       }
+      if (
+        segment.content === "drawers" &&
+        segment.count > 0 &&
+        (width < 2 * cabinet.panelThickness + 100 ||
+          height / segment.count < cabinet.panelThickness + 100 ||
+          cabinet.depth < 2 * cabinet.panelThickness + 100)
+      ) {
+        return "Szuflady nie mieszczą się w użytecznych wymiarach segmentu.";
+      }
+      if (
+        segment.content === "shelves" &&
+        segment.count > 0 &&
+        height <
+          segment.count * cabinet.panelThickness + (segment.count + 1) * 100
+      ) {
+        return "Półki nie mieszczą się z minimalnymi odstępami w segmencie.";
+      }
       return undefined;
     }
-    if (
-      !Number.isFinite(segment.ratio) ||
-      segment.ratio < 0.05 ||
-      segment.ratio > 0.95
-    ) {
-      return "Proporcja podziału musi wynosić od 5% do 95%.";
+    if (!Number.isInteger(segment.dimensionMm) || segment.dimensionMm < 100) {
+      return "Wymiar segmentu musi wynosić co najmniej 100 mm.";
     }
-    const usable =
-      (segment.direction === "vertical" ? width : height) -
-      cabinet.panelThickness;
-    const first = usable * segment.ratio;
-    const second = usable - first;
-    if (first < 100 || second < 100)
-      return "Podział pozostawiłby zbyt mały segment.";
+    const available = segment.direction === "vertical" ? width : height;
+    const usable = available - cabinet.panelThickness;
+    const other = usable - segment.dimensionMm;
+    if (other < 100) return "Podział pozostawiłby zbyt mały segment.";
+    const first =
+      segment.measuredSegment === "first" ? segment.dimensionMm : other;
+    const second =
+      segment.measuredSegment === "second" ? segment.dimensionMm : other;
     return segment.direction === "vertical"
       ? (check(segment.first, first, height, depth + 1) ??
           check(segment.second, second, height, depth + 1))

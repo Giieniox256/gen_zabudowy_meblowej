@@ -6,22 +6,46 @@
     dimensions,
     onSplit,
     onRemoveSplit,
-    onRatio,
+    panelThickness,
+    frontVisible,
+    onDimension,
     onContent,
     onCount,
     onFront,
+    onFrontVisible,
   }: {
     segment: Segment | undefined;
     dimensions: { width: number; height: number };
-    onSplit: (direction: SplitDirection, ratio: number) => void;
+    panelThickness: number;
+    frontVisible: boolean;
+    onSplit: (
+      direction: SplitDirection,
+      measuredSegment: "first" | "second",
+      dimensionMm: number,
+    ) => void;
     onRemoveSplit: () => void;
-    onRatio: (ratio: number) => void;
+    onDimension: (
+      measuredSegment: "first" | "second",
+      dimensionMm: number,
+    ) => void;
     onContent: (content: LeafSegment["content"]) => void;
     onCount: (count: number) => void;
     onFront: (front: boolean) => void;
+    onFrontVisible: (visible: boolean) => void;
   } = $props();
 
-  let ratio = $state(0.5);
+  let direction = $state<SplitDirection>("vertical");
+  let measuredSegment = $state<"first" | "second">("first");
+  let dimensionMm = $state(400);
+
+  let maxDimension = $derived(
+    Math.max(
+      100,
+      (direction === "vertical" ? dimensions.width : dimensions.height) -
+        panelThickness -
+        100,
+    ),
+  );
 </script>
 
 <section class="editor" aria-labelledby="segment-title">
@@ -63,39 +87,85 @@
           checked={segment.front}
           onchange={(event) => onFront(event.currentTarget.checked)}
         />
-        Dodaj front
+        Front w projekcie
+      </label>
+      {#if segment.front}
+        <label class="check">
+          <input
+            type="checkbox"
+            checked={frontVisible}
+            onchange={(event) => onFrontVisible(event.currentTarget.checked)}
+          />
+          Pokaż front w podglądzie
+        </label>
+      {/if}
+      <label>
+        Kierunek podziału
+        <select bind:value={direction}>
+          <option value="vertical">Pionowy — szerokość</option>
+          <option value="horizontal">Poziomy — wysokość</option>
+        </select>
       </label>
       <label>
-        Proporcja podziału: {Math.round(ratio * 100)}%
+        Wymiar dotyczy
+        <select bind:value={measuredSegment}>
+          <option value="first">Pierwszego segmentu (lewy/górny)</option>
+          <option value="second">Drugiego segmentu (prawy/dolny)</option>
+        </select>
+      </label>
+      <label>
+        Wymiar segmentu (mm)
         <input
-          type="range"
-          min="0.05"
-          max="0.95"
-          step="0.01"
-          bind:value={ratio}
+          type="number"
+          min="100"
+          max={maxDimension}
+          step="1"
+          bind:value={dimensionMm}
         />
       </label>
-      <button onclick={() => onSplit("vertical", Number(ratio))}
-        >Podziel pionowo</button
-      >
       <button
-        class="secondary"
-        onclick={() => onSplit("horizontal", Number(ratio))}
-        >Podziel poziomo</button
+        onclick={() => onSplit(direction, measuredSegment, Number(dimensionMm))}
+        >Zatwierdź podział</button
       >
     {:else}
       <p>Ten segment ma dalsze podziały.</p>
       <label>
-        Proporcja podziału: {Math.round(segment.ratio * 100)}%
+        Wymiarowany segment
+        <select
+          value={segment.measuredSegment}
+          onchange={(event) =>
+            onDimension(
+              event.currentTarget.value as "first" | "second",
+              segment.dimensionMm,
+            )}
+        >
+          <option value="first">Pierwszy (lewy/górny)</option>
+          <option value="second">Drugi (prawy/dolny)</option>
+        </select>
+      </label>
+      <label>
+        Wymiar (mm)
         <input
-          type="range"
-          min="0.05"
-          max="0.95"
-          step="0.01"
-          value={segment.ratio}
-          oninput={(event) => onRatio(Number(event.currentTarget.value))}
+          type="number"
+          min="100"
+          max={Math.max(
+            100,
+            (segment.direction === "vertical"
+              ? dimensions.width
+              : dimensions.height) -
+              panelThickness -
+              100,
+          )}
+          step="1"
+          value={segment.dimensionMm}
+          oninput={(event) =>
+            onDimension(
+              segment.measuredSegment,
+              Number(event.currentTarget.value),
+            )}
         />
       </label>
+      <p>Drugi segment zachowuje pozostały wymiar po odjęciu przegrody.</p>
       <button class="danger" onclick={onRemoveSplit}>Usuń podział</button>
     {/if}
   {/if}
@@ -134,10 +204,6 @@
   }
   button {
     width: 100%;
-  }
-  button.secondary {
-    color: #315440;
-    background: #eaf1ec;
   }
   button.danger {
     color: #9c3d30;

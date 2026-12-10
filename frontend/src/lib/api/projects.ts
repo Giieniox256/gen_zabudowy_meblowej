@@ -1,4 +1,5 @@
 import type { Project, ProjectInput } from "../domain/model";
+import type { CutList } from "./planner";
 
 const endpoint = "/api/projects";
 
@@ -40,4 +41,6 @@ export const projectsApi = {
     request<void>(`${endpoint}/${encodeURIComponent(id)}`, {
       method: "DELETE",
     }),
+  cutList: (id: string) =>
+    request<CutList>(`${endpoint}/${encodeURIComponent(id)}/cut-list`),
 };

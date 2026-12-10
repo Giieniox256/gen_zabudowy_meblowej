@@ -47,7 +47,9 @@ export function calculateLayout(cabinet: Cabinet): CabinetLayout {
     splits.push({ ...rect, id: segment.id });
     if (segment.direction === "vertical") {
       const usable = rect.width - thickness;
-      const firstWidth = usable * segment.ratio;
+      const dimension = segment.dimensionMm;
+      const firstWidth =
+        segment.measuredSegment === "first" ? dimension : usable - dimension;
       const dividerX = rect.x + firstWidth;
       dividers.push({
         id: segment.id,
@@ -65,7 +67,9 @@ export function calculateLayout(cabinet: Cabinet): CabinetLayout {
       });
     } else {
       const usable = rect.height - thickness;
-      const firstHeight = usable * segment.ratio;
+      const dimension = segment.dimensionMm;
+      const firstHeight =
+        segment.measuredSegment === "first" ? dimension : usable - dimension;
       const dividerY = rect.y + firstHeight;
       dividers.push({
         id: segment.id,
@@ -100,13 +104,13 @@ export function shelfLines(leaf: LeafLayout): number[] {
   );
 }
 
-export function drawerRects(leaf: LeafLayout): Rect[] {
+export function drawerRects(leaf: LeafLayout, panelThickness = 18): Rect[] {
   if (leaf.content !== "drawers" || leaf.count === 0) return [];
-  const rowHeight = leaf.height / leaf.count;
+  const rowHeight = Math.floor(leaf.height / leaf.count);
   return Array.from({ length: leaf.count }, (_, index) => ({
-    x: leaf.x + leaf.width * 0.08,
-    y: leaf.y + index * rowHeight + rowHeight * 0.08,
-    width: leaf.width * 0.84,
-    height: rowHeight * 0.84,
+    x: leaf.x + panelThickness,
+    y: leaf.y + index * rowHeight + panelThickness / 2,
+    width: Math.max(1, leaf.width - 2 * panelThickness),
+    height: Math.max(1, rowHeight - panelThickness),
   }));
 }

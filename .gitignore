@@ -7,4 +7,4 @@ frontend/.svelte-kit/
 frontend/build/
 frontend/dist/
 backend/.sqlx/query-*.json.tmp
-
+# /.opencode/plans/
