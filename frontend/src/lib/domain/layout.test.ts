@@ -21,6 +21,8 @@ const baseBox: CabinetBox = {
   depth: 500,
   panelThickness: 18,
   frontGap: 2,
+  stackedOnBoxId: null,
+  carcassJoin: "between_sides",
   root: {
     type: "split",
     id: "split",
@@ -34,6 +36,8 @@ const baseBox: CabinetBox = {
       count: 2,
       front: false,
       drawerSystem: "skrzyniowa",
+      drawerSideHeight: "H100",
+      drawerRunnerLengthMm: 450,
     },
     second: {
       type: "leaf",
@@ -42,14 +46,20 @@ const baseBox: CabinetBox = {
       count: 3,
       front: true,
       drawerSystem: "blum",
+      drawerSideHeight: "N",
+      drawerRunnerLengthMm: 400,
     },
   },
 };
 
 const cabinet: Cabinet = {
-  schemaVersion: 3,
+  schemaVersion: 5,
   material: "Płyta meblowa",
   edgeOverrides: {},
+  plinthHeightMm: 100,
+  leftFillerMm: null,
+  rightFillerMm: null,
+  topFillerMm: null,
   boxes: [baseBox],
 };
 
@@ -119,6 +129,8 @@ describe("calculateLayout", () => {
           count: 0,
           front: false,
           drawerSystem: "skrzyniowa",
+          drawerSideHeight: "H100",
+          drawerRunnerLengthMm: 450,
         },
         second: {
           type: "leaf",
@@ -127,6 +139,8 @@ describe("calculateLayout", () => {
           count: 0,
           front: false,
           drawerSystem: "skrzyniowa",
+          drawerSideHeight: "H100",
+          drawerRunnerLengthMm: 450,
         },
       },
     };
@@ -158,14 +172,41 @@ describe("calculateArrangement", () => {
       panelThickness: 18,
       frontGap: 2,
     });
-    const arrangement = calculateArrangement([first, second]);
-    expect(arrangement.layoutWidth).toBe(1640);
+    const arrangement = calculateArrangement({
+      ...cabinet,
+      boxes: [first, second],
+    });
+    expect(arrangement.layoutWidth).toBe(1600);
     expect(arrangement.totalWidth).toBe(1600);
-    expect(arrangement.totalHeight).toBe(1800);
+    expect(arrangement.bodyWidth).toBe(1600);
+    expect(arrangement.bodyHeight).toBe(1800);
+    expect(arrangement.totalHeight).toBe(1900); // plinth 100 + body 1800
     expect(arrangement.placements[0].x).toBe(0);
-    expect(arrangement.placements[0].y).toBe(0);
-    expect(arrangement.placements[1].x).toBe(1040);
+    expect(arrangement.placements[0].y).toBe(0); // topFiller 0 + bodyHeight-boxHeight
+    expect(arrangement.placements[1].x).toBe(1000); // adjacent, no gap
     expect(arrangement.placements[1].y).toBe(600);
+  });
+
+  it("includes plinth and optional fillers in outer dimensions", () => {
+    const first = newBox("BOX 1", {
+      width: 1000,
+      height: 1800,
+      depth: 500,
+      panelThickness: 18,
+      frontGap: 2,
+    });
+    const arrangement = calculateArrangement({
+      ...cabinet,
+      boxes: [first],
+      plinthHeightMm: 100,
+      leftFillerMm: 30,
+      rightFillerMm: 30,
+      topFillerMm: 20,
+    });
+    expect(arrangement.totalWidth).toBe(1060);
+    expect(arrangement.totalHeight).toBe(1920);
+    expect(arrangement.placements[0].x).toBe(30);
+    expect(arrangement.placements[0].y).toBe(20);
   });
 });
 
@@ -187,6 +228,8 @@ describe("validateCabinet", () => {
         count: 21,
         front: false,
         drawerSystem: "skrzyniowa",
+        drawerSideHeight: "H100",
+        drawerRunnerLengthMm: 450,
       },
     };
     expect(validateCabinet({ ...cabinet, boxes: [invalidCount] })).toContain(
@@ -208,10 +251,12 @@ describe("validateCabinet", () => {
         count: 20,
         front: false,
         drawerSystem: "skrzyniowa",
+        drawerSideHeight: "H100",
+        drawerRunnerLengthMm: 100,
       },
     };
     expect(validateCabinet({ ...cabinet, boxes: [invalidDrawers] })).toContain(
-      "Szuflady",
+      "Wybrana wysokość boku lub prowadnica szuflady",
     );
   });
 
@@ -229,6 +274,8 @@ describe("validateCabinet", () => {
         count: 4,
         front: false,
         drawerSystem: "skrzyniowa",
+        drawerSideHeight: "H100",
+        drawerRunnerLengthMm: 250,
       },
     };
     expect(validateCabinet({ ...cabinet, boxes: [invalidShelves] })).toContain(
@@ -243,7 +290,7 @@ describe("validateCabinet", () => {
     expect(
       validateCabinet({
         ...cabinet,
-        boxes: [baseBox, { ...baseBox, name: "BOX 2" }],
+        boxes: [baseBox, { ...baseBox, id: "box-1-dup", name: "BOX 2" }],
       }),
     ).toContain("Identyfikatory");
   });

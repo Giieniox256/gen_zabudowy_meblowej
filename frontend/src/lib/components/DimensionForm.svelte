@@ -1,15 +1,17 @@
 <script lang="ts">
-  import type { CabinetBox } from "$lib/domain/model";
+  import type { CabinetBox, CarcassJoin } from "$lib/domain/model";
 
   let {
     box,
     onChange,
+    onCarcassJoin,
   }: {
     box: CabinetBox;
     onChange: (
       key: "width" | "height" | "depth" | "panelThickness" | "frontGap",
       value: number,
     ) => void;
+    onCarcassJoin: (value: CarcassJoin) => void;
   } = $props();
 </script>
 
@@ -72,6 +74,36 @@
         onChange("frontGap", Number(event.currentTarget.value))}
     />
   </label>
+  <div class="join">
+    <span class="join-label">Połączenie wieńców z bokami</span>
+    <div
+      class="join-buttons"
+      role="group"
+      aria-label="Połączenie wieńców z bokami"
+    >
+      <button
+        type="button"
+        class:active={box.carcassJoin === "between_sides"}
+        aria-pressed={box.carcassJoin === "between_sides"}
+        onclick={() => onCarcassJoin("between_sides")}
+      >
+        Wieniec między bokami
+      </button>
+      <button
+        type="button"
+        class:active={box.carcassJoin === "on_top_of_sides"}
+        aria-pressed={box.carcassJoin === "on_top_of_sides"}
+        onclick={() => onCarcassJoin("on_top_of_sides")}
+      >
+        Wieniec nakładany (od góry)
+      </button>
+    </div>
+    <small class="join-hint">
+      {box.carcassJoin === "between_sides"
+        ? "Boki pełnej wysokości, wieńce wkręcane do boków."
+        : "Wieńce pełnej szerokości, boki krótsze; kręcone od góry/dołu."}
+    </small>
+  </div>
 </fieldset>
 
 <style>

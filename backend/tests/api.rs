@@ -127,7 +127,9 @@ async fn module_catalog_generation_and_cut_list_preview_work_without_database_ac
     let generated: serde_json::Value =
         serde_json::from_slice(&to_bytes(generated.into_body(), usize::MAX).await.unwrap())
             .unwrap();
-    assert_eq!(generated["schemaVersion"], 3);
+    assert_eq!(generated["schemaVersion"], 5);
+    assert_eq!(generated["plinthHeightMm"], 100);
+    assert!(generated["leftFillerMm"].is_null());
     assert_eq!(
         generated["boxes"]
             .as_array()
@@ -178,9 +180,13 @@ async fn project_crud_round_trip_with_test_database() {
     let input = ProjectInput {
         name: format!("Test {}", Uuid::new_v4()),
         cabinet: Cabinet {
-            schema_version: 3,
+            schema_version: 5,
             material: "Płyta meblowa".into(),
             edge_overrides: Default::default(),
+            plinth_height_mm: 100,
+            left_filler_mm: None,
+            right_filler_mm: None,
+            top_filler_mm: None,
             boxes: vec![CabinetBox {
                 id: Uuid::new_v4(),
                 name: "BOX 1".into(),
@@ -189,12 +195,16 @@ async fn project_crud_round_trip_with_test_database() {
                 depth: 550,
                 panel_thickness: 18,
                 front_gap: 2,
+                stacked_on_box_id: None,
+                carcass_join: Default::default(),
                 root: Segment::Leaf {
                     id: Uuid::new_v4(),
                     content: Content::Shelves,
                     count: 2,
                     front: true,
                     drawer_system: Default::default(),
+                    drawer_side_height: "H100".into(),
+                    drawer_runner_length_mm: 500,
                 },
             }],
         },

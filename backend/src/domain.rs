@@ -7,7 +7,7 @@ use uuid::Uuid;
 use crate::error::AppError;
 
 const LEGACY_SCHEMA_VERSION: u8 = 1;
-const CURRENT_SCHEMA_VERSION: u8 = 3;
+const CURRENT_SCHEMA_VERSION: u8 = 5;
 const MIN_SEGMENT_MM: u32 = 100;
 const MAX_BOXES: usize = 20;
 
@@ -19,6 +19,14 @@ pub struct Cabinet {
     pub material: String,
     #[serde(default)]
     pub edge_overrides: HashMap<String, [Option<EdgeBanding>; 4]>,
+    #[serde(default = "default_plinth_height")]
+    pub plinth_height_mm: u32,
+    #[serde(default)]
+    pub left_filler_mm: Option<u32>,
+    #[serde(default)]
+    pub right_filler_mm: Option<u32>,
+    #[serde(default)]
+    pub top_filler_mm: Option<u32>,
     pub boxes: Vec<CabinetBox>,
 }
 
@@ -36,6 +44,14 @@ impl<'de> Deserialize<'de> for Cabinet {
             material: String,
             #[serde(default)]
             edge_overrides: HashMap<String, [Option<EdgeBanding>; 4]>,
+            #[serde(default = "default_plinth_height")]
+            plinth_height_mm: u32,
+            #[serde(default)]
+            left_filler_mm: Option<u32>,
+            #[serde(default)]
+            right_filler_mm: Option<u32>,
+            #[serde(default)]
+            top_filler_mm: Option<u32>,
             #[serde(default)]
             boxes: Vec<CabinetBox>,
             #[serde(default)]
@@ -69,6 +85,8 @@ impl<'de> Deserialize<'de> for Cabinet {
                 depth,
                 panel_thickness,
                 front_gap: raw.front_gap.unwrap_or(2),
+                stacked_on_box_id: None,
+                carcass_join: CarcassJoin::default(),
                 root,
             }]
         } else {
@@ -79,6 +97,10 @@ impl<'de> Deserialize<'de> for Cabinet {
             schema_version: raw.schema_version,
             material: raw.material,
             edge_overrides: raw.edge_overrides,
+            plinth_height_mm: raw.plinth_height_mm,
+            left_filler_mm: raw.left_filler_mm,
+            right_filler_mm: raw.right_filler_mm,
+            top_filler_mm: raw.top_filler_mm,
             boxes,
         })
     }
@@ -94,7 +116,19 @@ pub struct CabinetBox {
     pub depth: u32,
     pub panel_thickness: u32,
     pub front_gap: u32,
+    #[serde(default)]
+    pub stacked_on_box_id: Option<Uuid>,
+    #[serde(default)]
+    pub carcass_join: CarcassJoin,
     pub root: Segment,
+}
+
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum CarcassJoin {
+    #[default]
+    BetweenSides,
+    OnTopOfSides,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -111,6 +145,10 @@ pub enum Segment {
         front: bool,
         #[serde(default)]
         drawer_system: DrawerSystem,
+        #[serde(default)]
+        drawer_side_height: String,
+        #[serde(default)]
+        drawer_runner_length_mm: u32,
     },
     Split {
         id: Uuid,
@@ -172,6 +210,185 @@ impl fmt::Display for DrawerSystem {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DrawerSideProfile {
+    pub code: &'static str,
+    pub side_height_mm: u32,
+    pub minimum_opening_mm: u32,
+    pub back_height_mm: u32,
+}
+
+const BOXED_DRAWER_PROFILES: [DrawerSideProfile; 5] = [
+    DrawerSideProfile {
+        code: "H100",
+        side_height_mm: 100,
+        minimum_opening_mm: 100,
+        back_height_mm: 100,
+    },
+    DrawerSideProfile {
+        code: "H120",
+        side_height_mm: 120,
+        minimum_opening_mm: 120,
+        back_height_mm: 120,
+    },
+    DrawerSideProfile {
+        code: "H150",
+        side_height_mm: 150,
+        minimum_opening_mm: 150,
+        back_height_mm: 150,
+    },
+    DrawerSideProfile {
+        code: "H180",
+        side_height_mm: 180,
+        minimum_opening_mm: 180,
+        back_height_mm: 180,
+    },
+    DrawerSideProfile {
+        code: "H220",
+        side_height_mm: 220,
+        minimum_opening_mm: 220,
+        back_height_mm: 220,
+    },
+];
+
+const BLUM_DRAWER_PROFILES: [DrawerSideProfile; 4] = [
+    DrawerSideProfile {
+        code: "N",
+        side_height_mm: 69,
+        minimum_opening_mm: 83,
+        back_height_mm: 39,
+    },
+    DrawerSideProfile {
+        code: "M",
+        side_height_mm: 84,
+        minimum_opening_mm: 99,
+        back_height_mm: 54,
+    },
+    DrawerSideProfile {
+        code: "K",
+        side_height_mm: 116,
+        minimum_opening_mm: 131,
+        back_height_mm: 84,
+    },
+    DrawerSideProfile {
+        code: "D",
+        side_height_mm: 204,
+        minimum_opening_mm: 224,
+        back_height_mm: 199,
+    },
+];
+
+const GTV_DRAWER_PROFILES: [DrawerSideProfile; 4] = [
+    DrawerSideProfile {
+        code: "H84",
+        side_height_mm: 84,
+        minimum_opening_mm: 95,
+        back_height_mm: 54,
+    },
+    DrawerSideProfile {
+        code: "H116",
+        side_height_mm: 116,
+        minimum_opening_mm: 127,
+        back_height_mm: 84,
+    },
+    DrawerSideProfile {
+        code: "H167",
+        side_height_mm: 167,
+        minimum_opening_mm: 178,
+        back_height_mm: 135,
+    },
+    DrawerSideProfile {
+        code: "H199",
+        side_height_mm: 199,
+        minimum_opening_mm: 210,
+        back_height_mm: 167,
+    },
+];
+
+const REJS_DRAWER_PROFILES: [DrawerSideProfile; 4] = [
+    DrawerSideProfile {
+        code: "H86",
+        side_height_mm: 86,
+        minimum_opening_mm: 98,
+        back_height_mm: 56,
+    },
+    DrawerSideProfile {
+        code: "H118",
+        side_height_mm: 118,
+        minimum_opening_mm: 130,
+        back_height_mm: 88,
+    },
+    DrawerSideProfile {
+        code: "H167",
+        side_height_mm: 167,
+        minimum_opening_mm: 180,
+        back_height_mm: 137,
+    },
+    DrawerSideProfile {
+        code: "H199",
+        side_height_mm: 199,
+        minimum_opening_mm: 212,
+        back_height_mm: 169,
+    },
+];
+
+pub fn drawer_profiles(system: DrawerSystem) -> &'static [DrawerSideProfile] {
+    match system {
+        DrawerSystem::Boxed => &BOXED_DRAWER_PROFILES,
+        DrawerSystem::Blum => &BLUM_DRAWER_PROFILES,
+        DrawerSystem::Gtv => &GTV_DRAWER_PROFILES,
+        DrawerSystem::Rejs => &REJS_DRAWER_PROFILES,
+    }
+}
+
+pub fn find_drawer_profile(system: DrawerSystem, code: &str) -> Option<DrawerSideProfile> {
+    drawer_profiles(system)
+        .iter()
+        .find(|profile| profile.code == code)
+        .copied()
+}
+
+pub fn drawer_runner_lengths(system: DrawerSystem) -> &'static [u32] {
+    match system {
+        DrawerSystem::Boxed => &[250, 300, 350, 400, 450, 500, 550, 600],
+        DrawerSystem::Blum => &[270, 300, 350, 400, 450, 500, 550, 600, 650],
+        DrawerSystem::Gtv | DrawerSystem::Rejs => &[250, 300, 350, 400, 450, 500, 550],
+    }
+}
+
+pub fn drawer_runner_clearance(system: DrawerSystem) -> u32 {
+    match system {
+        DrawerSystem::Boxed => 26,
+        DrawerSystem::Blum | DrawerSystem::Gtv | DrawerSystem::Rejs => 24,
+    }
+}
+
+pub fn drawer_bottom_width_reduction(system: DrawerSystem) -> u32 {
+    match system {
+        DrawerSystem::Boxed => 26,
+        DrawerSystem::Blum | DrawerSystem::Gtv | DrawerSystem::Rejs => 75,
+    }
+}
+
+pub fn drawer_back_width_reduction(system: DrawerSystem) -> u32 {
+    match system {
+        DrawerSystem::Boxed => 26,
+        DrawerSystem::Blum => 87,
+        DrawerSystem::Gtv | DrawerSystem::Rejs => 95,
+    }
+}
+
+pub fn longest_fitting_runner(system: DrawerSystem, depth: u32, panel_thickness: u32) -> u32 {
+    let internal_depth = depth.saturating_sub(panel_thickness.saturating_mul(2));
+    let lengths = drawer_runner_lengths(system);
+    for length in lengths.iter().rev() {
+        if *length + drawer_runner_clearance(system) <= internal_depth {
+            return *length;
+        }
+    }
+    lengths[0]
+}
+
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum Direction {
@@ -208,6 +425,13 @@ impl Cabinet {
                 height,
                 box_segment.panel_thickness,
             );
+            if self.schema_version < CURRENT_SCHEMA_VERSION {
+                migrate_drawer_defaults(
+                    &mut box_segment.root,
+                    box_segment.depth,
+                    box_segment.panel_thickness,
+                );
+            }
         }
         self.schema_version = CURRENT_SCHEMA_VERSION;
         Ok(())
@@ -227,6 +451,25 @@ impl Cabinet {
                 "Materiał lub lista ustawień oklein jest nieprawidłowa.".into(),
             ));
         }
+        if !(40..=300).contains(&self.plinth_height_mm) {
+            return Err(AppError::Validation(
+                "Wysokość cokołu musi wynosić od 40 do 300 mm.".into(),
+            ));
+        }
+        for filler in [
+            self.left_filler_mm,
+            self.right_filler_mm,
+            self.top_filler_mm,
+        ]
+        .into_iter()
+        .flatten()
+        {
+            if !(18..=400).contains(&filler) {
+                return Err(AppError::Validation(
+                    "Wymiar blendy musi wynosić od 18 do 400 mm.".into(),
+                ));
+            }
+        }
         if self
             .edge_overrides
             .values()
@@ -245,6 +488,7 @@ impl Cabinet {
         }
 
         let mut ids = HashSet::new();
+        let known_ids: HashSet<Uuid> = self.boxes.iter().map(|b| b.id).collect();
         for box_segment in &self.boxes {
             if !ids.insert(box_segment.id) {
                 return Err(AppError::Validation(
@@ -266,6 +510,19 @@ impl Cabinet {
                     "Wymiary modułu muszą mieścić się w dozwolonych zakresach.".into(),
                 ));
             }
+            if let Some(base_id) = box_segment.stacked_on_box_id {
+                if base_id == box_segment.id || !known_ids.contains(&base_id) {
+                    return Err(AppError::Validation(
+                        "BOX nadstawki musi wskazywać istniejący BOX stojący niżej.".into(),
+                    ));
+                }
+                let base = self.boxes.iter().find(|b| b.id == base_id).unwrap();
+                if box_segment.depth != base.depth {
+                    return Err(AppError::Validation(
+                        "BOX nadstawki musi mieć taką samą głębokość jak BOX pod spodem.".into(),
+                    ));
+                }
+            }
             validate_segment(
                 &box_segment.root,
                 box_segment
@@ -280,12 +537,41 @@ impl Cabinet {
                 &mut ids,
             )?;
         }
+        compute_placements(&self.boxes)?;
         Ok(())
     }
 }
 
 fn default_material() -> String {
     "Płyta meblowa".into()
+}
+
+fn default_plinth_height() -> u32 {
+    100
+}
+
+fn migrate_drawer_defaults(segment: &mut Segment, box_depth: u32, box_panel_thickness: u32) {
+    let Segment::Leaf {
+        drawer_system,
+        drawer_side_height,
+        drawer_runner_length_mm,
+        ..
+    } = segment
+    else {
+        let Segment::Split { first, second, .. } = segment else {
+            return;
+        };
+        migrate_drawer_defaults(first, box_depth, box_panel_thickness);
+        migrate_drawer_defaults(second, box_depth, box_panel_thickness);
+        return;
+    };
+    if find_drawer_profile(*drawer_system, drawer_side_height).is_none() {
+        *drawer_side_height = drawer_profiles(*drawer_system)[0].code.into();
+    }
+    if !drawer_runner_lengths(*drawer_system).contains(drawer_runner_length_mm) {
+        *drawer_runner_length_mm =
+            longest_fitting_runner(*drawer_system, box_depth, box_panel_thickness);
+    }
 }
 
 fn legacy_schema_version() -> u8 {
@@ -399,6 +685,58 @@ fn migrate_segment(segment: &mut Segment, width: u32, height: u32, thickness: u3
     }
 }
 
+#[allow(clippy::too_many_arguments)]
+fn validate_drawer_segment(
+    system: DrawerSystem,
+    side_height: &str,
+    runner_length: u32,
+    count: u8,
+    width: u32,
+    height: u32,
+    cabinet_depth: u32,
+    panel_thickness: u32,
+) -> Result<(), AppError> {
+    let profile = find_drawer_profile(system, side_height)
+        .ok_or_else(|| AppError::Validation("Nieznana wysokość boku systemowego.".into()))?;
+    if !drawer_runner_lengths(system).contains(&runner_length) {
+        return Err(AppError::Validation(
+            "Nieznana długość prowadnicy szuflady.".into(),
+        ));
+    }
+    let row_height = height / u32::from(count);
+    if row_height < profile.minimum_opening_mm {
+        return Err(AppError::Validation(
+            "Wybrana wysokość boku szuflady nie mieści się w segmencie.".into(),
+        ));
+    }
+    let internal_depth = cabinet_depth.saturating_sub(panel_thickness.saturating_mul(2));
+    if runner_length + drawer_runner_clearance(system) > internal_depth {
+        return Err(AppError::Validation(
+            "Wybrana prowadnica szuflady nie mieści się w głębokości BOX-a.".into(),
+        ));
+    }
+    if system == DrawerSystem::Boxed {
+        let inner_width = width
+            .saturating_sub(drawer_bottom_width_reduction(system))
+            .saturating_sub(panel_thickness.saturating_mul(2));
+        let inner_depth = runner_length.saturating_sub(panel_thickness.saturating_mul(2));
+        if inner_width < MIN_SEGMENT_MM || inner_depth < MIN_SEGMENT_MM {
+            return Err(AppError::Validation(
+                "Szuflada skrzyniowa nie mieści się w segmencie.".into(),
+            ));
+        }
+        return Ok(());
+    }
+    if width.saturating_sub(drawer_bottom_width_reduction(system)) < MIN_SEGMENT_MM
+        || width.saturating_sub(drawer_back_width_reduction(system)) < MIN_SEGMENT_MM
+    {
+        return Err(AppError::Validation(
+            "Dno lub tył szuflady systemowej nie mieści się w segmencie.".into(),
+        ));
+    }
+    Ok(())
+}
+
 fn validate_segment(
     segment: &Segment,
     width: u32,
@@ -429,22 +767,19 @@ fn validate_segment(
             content: Content::Drawers,
             count,
             drawer_system,
+            drawer_side_height,
+            drawer_runner_length_mm,
             ..
-        } if *count > 0
-            && (width
-                < drawer_side_allowance(*drawer_system, panel_thickness)
-                    .saturating_mul(2)
-                    .saturating_add(MIN_SEGMENT_MM)
-                || height / u32::from(*count) < panel_thickness.saturating_add(MIN_SEGMENT_MM)
-                || cabinet_depth
-                    < panel_thickness
-                        .saturating_mul(2)
-                        .saturating_add(MIN_SEGMENT_MM)) =>
-        {
-            Err(AppError::Validation(
-                "Szuflady nie mieszczą się w użytecznych wymiarach segmentu.".into(),
-            ))
-        }
+        } if *count > 0 => validate_drawer_segment(
+            *drawer_system,
+            drawer_side_height,
+            *drawer_runner_length_mm,
+            *count,
+            width,
+            height,
+            cabinet_depth,
+            panel_thickness,
+        ),
         Segment::Leaf {
             content: Content::Shelves,
             count,
@@ -533,14 +868,6 @@ fn validate_segment(
                 }
             }
         }
-    }
-}
-
-pub fn drawer_side_allowance(system: DrawerSystem, panel_thickness: u32) -> u32 {
-    match system {
-        DrawerSystem::Boxed => panel_thickness,
-        DrawerSystem::Blum => 37,
-        DrawerSystem::Gtv | DrawerSystem::Rejs => 36,
     }
 }
 
@@ -724,6 +1051,12 @@ pub fn generate_module(module_id: &str, params: ModuleParameters) -> Result<Cabi
         count,
         front,
         drawer_system: DrawerSystem::Boxed,
+        drawer_side_height: BOXED_DRAWER_PROFILES[0].code.into(),
+        drawer_runner_length_mm: longest_fitting_runner(
+            DrawerSystem::Boxed,
+            params.depth,
+            params.panel_thickness,
+        ),
     };
     let root = match module_id {
         "open-shelves" => leaf(Content::Shelves, params.shelf_count, false),
@@ -753,6 +1086,10 @@ pub fn generate_module(module_id: &str, params: ModuleParameters) -> Result<Cabi
         schema_version: CURRENT_SCHEMA_VERSION,
         material: default_material(),
         edge_overrides: HashMap::new(),
+        plinth_height_mm: default_plinth_height(),
+        left_filler_mm: None,
+        right_filler_mm: None,
+        top_filler_mm: None,
         boxes: vec![CabinetBox {
             id: Uuid::new_v4(),
             name: "BOX 1".into(),
@@ -761,6 +1098,8 @@ pub fn generate_module(module_id: &str, params: ModuleParameters) -> Result<Cabi
             depth: params.depth,
             panel_thickness: params.panel_thickness,
             front_gap: params.front_gap,
+            stacked_on_box_id: None,
+            carcass_join: CarcassJoin::default(),
             root,
         }],
     };
@@ -829,8 +1168,9 @@ type CutListGroupKey = (
 /// Dimensions are finished dimensions; edges use the order front, back, left, right.
 pub fn generate_cut_list(cabinet: &Cabinet) -> CutList {
     let mut items = Vec::new();
+    generate_finish_cut_list(&mut items, cabinet);
     for box_segment in &cabinet.boxes {
-        generate_box_cut_list(&mut items, box_segment);
+        generate_box_cut_list(&mut items, box_segment, cabinet.plinth_height_mm);
     }
     for item in &mut items {
         item.material = cabinet.material.clone();
@@ -927,8 +1267,204 @@ pub fn generate_cut_list(cabinet: &Cabinet) -> CutList {
     }
 }
 
-fn generate_box_cut_list(items: &mut Vec<CutListItem>, box_segment: &CabinetBox) {
+#[derive(Debug, Clone, Copy)]
+#[allow(dead_code)]
+struct BoxPlacement {
+    id: Uuid,
+    x: u32,
+    y: u32,
+    width: u32,
+    height: u32,
+}
+
+fn compute_placements(boxes: &[CabinetBox]) -> Result<Vec<BoxPlacement>, AppError> {
+    // bottom-based: y_bottom = 0 at floor
+    let mut bottom: HashMap<Uuid, (u32, u32, u32, u32)> = HashMap::new(); // x, y_bottom, w, h
+    let mut cursor: u32 = 0;
+    for b in boxes {
+        if b.stacked_on_box_id.is_none() {
+            bottom.insert(b.id, (cursor, 0, b.width, b.height));
+            cursor = cursor.saturating_add(b.width);
+        }
+    }
+    let floor_width = cursor;
+
+    let mut remaining: Vec<&CabinetBox> = boxes
+        .iter()
+        .filter(|b| b.stacked_on_box_id.is_some())
+        .collect();
+    let mut progress = true;
+    while !remaining.is_empty() && progress {
+        progress = false;
+        let mut next: Vec<&CabinetBox> = Vec::new();
+        for b in remaining {
+            let base_id = b.stacked_on_box_id.unwrap();
+            if let Some(&(base_x, base_y_bottom, _bw, base_h)) = bottom.get(&base_id) {
+                let y_bottom = base_y_bottom + base_h;
+                // left edge aligned to base; width can span further to the right
+                if base_x.saturating_add(b.width) > floor_width {
+                    return Err(AppError::Validation(
+                        "BOX nadstawki nie może wystawać poza szerokość zabudowy.".into(),
+                    ));
+                }
+                bottom.insert(b.id, (base_x, y_bottom, b.width, b.height));
+                progress = true;
+            } else {
+                next.push(b);
+            }
+        }
+        remaining = next;
+    }
+    if !remaining.is_empty() {
+        return Err(AppError::Validation(
+            "BOX nadstawki musi wskazywać istniejący BOX stojący niżej.".into(),
+        ));
+    }
+
+    let max_h = bottom
+        .values()
+        .map(|(_, yb, _, h)| *yb + *h)
+        .max()
+        .unwrap_or(0);
+
+    let mut result: Vec<BoxPlacement> = Vec::with_capacity(boxes.len());
+    for b in boxes {
+        if let Some(&(x, y_bottom, w, h)) = bottom.get(&b.id) {
+            let y_top = max_h.saturating_sub(y_bottom + h);
+            result.push(BoxPlacement {
+                id: b.id,
+                x,
+                y: y_top,
+                width: w,
+                height: h,
+            });
+        }
+    }
+
+    // overlap check
+    for i in 0..result.len() {
+        for j in (i + 1)..result.len() {
+            let a = result[i];
+            let c = result[j];
+            let overlap_x = a.x < c.x + c.width && c.x < a.x + a.width;
+            let overlap_y = a.y < c.y + c.height && c.y < a.y + a.height;
+            if overlap_x && overlap_y {
+                return Err(AppError::Validation(
+                    "Moduły BOX nie mogą na siebie nachodzić.".into(),
+                ));
+            }
+        }
+    }
+
+    // support check: every stacked box must be fully supported underneath
+    for b in boxes {
+        if b.stacked_on_box_id.is_some() {
+            let &(x, y_bottom, w, _h) = bottom.get(&b.id).unwrap();
+            // collect supporting intervals at level y_bottom
+            let mut support: Vec<(u32, u32)> = bottom
+                .iter()
+                .filter(|(id, (_, yb, _, hh))| **id != b.id && *yb + *hh == y_bottom)
+                .map(|(_, (sx, _, sw, _))| (*sx, *sx + *sw))
+                .collect();
+            support.sort_by_key(|(s, _)| *s);
+            // merge intervals
+            let mut merged: Vec<(u32, u32)> = Vec::new();
+            for (s, e) in support {
+                match merged.last_mut() {
+                    Some(last) if s <= last.1 => {
+                        last.1 = last.1.max(e);
+                    }
+                    _ => merged.push((s, e)),
+                }
+            }
+            let covered = merged.iter().any(|(s, e)| *s <= x && *e >= x + w);
+            if !covered {
+                return Err(AppError::Validation(
+                    "BOX nadstawki musi być w całości podparty BOX-ami poniżej (sprawdź szerokość i wysokości pod spodem).".into(),
+                ));
+            }
+        }
+    }
+
+    Ok(result)
+}
+
+fn generate_finish_cut_list(items: &mut Vec<CutListItem>, cabinet: &Cabinet) {
+    let placements = compute_placements(&cabinet.boxes).unwrap_or_default();
+    let body_width = placements.iter().map(|p| p.x + p.width).max().unwrap_or(0);
+    let body_height = placements.iter().map(|p| p.y + p.height).max().unwrap_or(0);
+    let total_height = body_height
+        .saturating_add(cabinet.plinth_height_mm)
+        .saturating_add(cabinet.top_filler_mm.unwrap_or(0));
+    let max_depth = cabinet
+        .boxes
+        .iter()
+        .map(|box_segment| box_segment.depth)
+        .max()
+        .unwrap_or(0);
+    let source = "zabudowa · cokół i blendy";
+    for (name, id, length, width, enabled) in [
+        (
+            "Blenda lewa",
+            "filler-left",
+            total_height,
+            max_depth,
+            cabinet.left_filler_mm,
+        ),
+        (
+            "Blenda prawa",
+            "filler-right",
+            total_height,
+            max_depth,
+            cabinet.right_filler_mm,
+        ),
+        (
+            "Blenda górna",
+            "filler-top",
+            body_width,
+            max_depth,
+            cabinet.top_filler_mm,
+        ),
+    ] {
+        if enabled.is_some() {
+            add_item(
+                items,
+                PartSpec {
+                    id: id.into(),
+                    name: name.into(),
+                    category: "filler".into(),
+                    source_segment: source.into(),
+                    length_mm: length,
+                    width_mm: width,
+                    thickness_mm: cabinet
+                        .boxes
+                        .first()
+                        .map(|box_segment| box_segment.panel_thickness)
+                        .unwrap_or(18),
+                    quantity: 1,
+                    edges: [Some(default_edge()), None, None, None],
+                },
+            );
+        }
+    }
+}
+
+fn generate_box_cut_list(
+    items: &mut Vec<CutListItem>,
+    box_segment: &CabinetBox,
+    plinth_height_mm: u32,
+) {
     let thickness = box_segment.panel_thickness;
+    let (side_length, stretcher_length) = match box_segment.carcass_join {
+        CarcassJoin::BetweenSides => (
+            box_segment.height,
+            box_segment.width.saturating_sub(2 * thickness),
+        ),
+        CarcassJoin::OnTopOfSides => (
+            box_segment.height.saturating_sub(2 * thickness),
+            box_segment.width,
+        ),
+    };
     let inside_width = box_segment.width.saturating_sub(2 * thickness);
     let inside_height = box_segment.height.saturating_sub(2 * thickness);
     let source = format!("{} · korpus · {}", box_segment.name, box_segment.id);
@@ -939,7 +1475,7 @@ fn generate_box_cut_list(items: &mut Vec<CutListItem>, box_segment: &CabinetBox)
             name: "Bok lewy".into(),
             category: "carcass".into(),
             source_segment: source.clone(),
-            length_mm: box_segment.height,
+            length_mm: side_length,
             width_mm: box_segment.depth,
             thickness_mm: thickness,
             quantity: 1,
@@ -953,7 +1489,7 @@ fn generate_box_cut_list(items: &mut Vec<CutListItem>, box_segment: &CabinetBox)
             name: "Bok prawy".into(),
             category: "carcass".into(),
             source_segment: source.clone(),
-            length_mm: box_segment.height,
+            length_mm: side_length,
             width_mm: box_segment.depth,
             thickness_mm: thickness,
             quantity: 1,
@@ -967,7 +1503,7 @@ fn generate_box_cut_list(items: &mut Vec<CutListItem>, box_segment: &CabinetBox)
             name: "Wieniec górny".into(),
             category: "carcass".into(),
             source_segment: source.clone(),
-            length_mm: inside_width,
+            length_mm: stretcher_length,
             width_mm: box_segment.depth,
             thickness_mm: thickness,
             quantity: 1,
@@ -981,13 +1517,32 @@ fn generate_box_cut_list(items: &mut Vec<CutListItem>, box_segment: &CabinetBox)
             name: "Wieniec dolny".into(),
             category: "carcass".into(),
             source_segment: source,
-            length_mm: inside_width,
+            length_mm: stretcher_length,
             width_mm: box_segment.depth,
             thickness_mm: thickness,
             quantity: 1,
             edges: [Some(default_edge()), None, None, None],
         },
     );
+    // plinth only for floor-standing boxes
+    if box_segment.stacked_on_box_id.is_none() {
+        for (name, part) in [("Cokół przedni", "front"), ("Cokół tylny", "back")] {
+            add_item(
+                items,
+                PartSpec {
+                    id: format!("{}-plinth-{part}", box_segment.id),
+                    name: name.into(),
+                    category: "plinth".into(),
+                    source_segment: format!("{} · cokół · {}", box_segment.name, box_segment.id),
+                    length_mm: box_segment.width,
+                    width_mm: plinth_height_mm,
+                    thickness_mm: thickness,
+                    quantity: 1,
+                    edges: [Some(default_edge()), None, None, None],
+                },
+            );
+        }
+    }
     visit_inner(
         items,
         box_segment,
@@ -1054,6 +1609,8 @@ fn visit_inner(
             count,
             front,
             drawer_system,
+            drawer_side_height,
+            drawer_runner_length_mm,
         } => {
             let source = format!("{} · {} · {}", box_segment.name, id, box_segment.id);
             if *count > 0 && *content == Content::Shelves {
@@ -1077,17 +1634,35 @@ fn visit_inner(
                 }
             }
             if *count > 0 && *content == Content::Drawers {
+                let profile = find_drawer_profile(*drawer_system, drawer_side_height)
+                    .unwrap_or_else(|| drawer_profiles(*drawer_system)[0]);
                 let drawer_height = height / u32::from(*count);
                 let board = box_segment.panel_thickness;
-                let allowance = drawer_side_allowance(*drawer_system, board);
-                let drawer_width = width.saturating_sub(allowance.saturating_mul(2));
-                let box_height = drawer_height.saturating_sub(board);
-                let box_depth = box_segment.depth.saturating_sub(board.saturating_mul(2));
-                let system_suffix = if *drawer_system == DrawerSystem::Boxed {
-                    String::new()
+                let runner = *drawer_runner_length_mm;
+                let front_width = width.saturating_sub(box_segment.front_gap.saturating_mul(2));
+                let front_height =
+                    drawer_height.saturating_sub(box_segment.front_gap.saturating_mul(2));
+                let system_suffix = format!(" ({drawer_system} {}, NL {runner})", profile.code);
+                let bottom_width = if *drawer_system == DrawerSystem::Boxed {
+                    width
+                        .saturating_sub(drawer_bottom_width_reduction(*drawer_system))
+                        .saturating_sub(board.saturating_mul(2))
                 } else {
-                    format!(" ({drawer_system})")
+                    width.saturating_sub(drawer_bottom_width_reduction(*drawer_system))
                 };
+                let bottom_depth = if *drawer_system == DrawerSystem::Boxed {
+                    runner.saturating_sub(board.saturating_mul(2))
+                } else {
+                    runner.saturating_sub(24)
+                };
+                let back_width = if *drawer_system == DrawerSystem::Boxed {
+                    width
+                        .saturating_sub(drawer_back_width_reduction(*drawer_system))
+                        .saturating_sub(board.saturating_mul(2))
+                } else {
+                    width.saturating_sub(drawer_back_width_reduction(*drawer_system))
+                };
+                let back_height = profile.back_height_mm;
                 for index in 0..*count {
                     let drawer_id = format!("{}-drawer-{id}-{index}", box_segment.id);
                     add_item(
@@ -1097,8 +1672,8 @@ fn visit_inner(
                             name: format!("Front szuflady{system_suffix}"),
                             category: "drawer-front".into(),
                             source_segment: source.clone(),
-                            length_mm: drawer_width,
-                            width_mm: box_height,
+                            length_mm: front_width,
+                            width_mm: front_height,
                             thickness_mm: board,
                             quantity: 1,
                             edges: default_front_edges(),
@@ -1109,11 +1684,11 @@ fn visit_inner(
                             items,
                             PartSpec {
                                 id: format!("{drawer_id}-side"),
-                                name: "Bok szuflady".into(),
+                                name: format!("Bok szuflady ({}, NL {runner})", profile.code),
                                 category: "drawer-side".into(),
                                 source_segment: source.clone(),
-                                length_mm: box_depth,
-                                width_mm: box_height,
+                                length_mm: runner,
+                                width_mm: profile.side_height_mm,
                                 thickness_mm: board,
                                 quantity: 2,
                                 edges: [None, None, None, None],
@@ -1127,8 +1702,8 @@ fn visit_inner(
                             name: format!("Tył szuflady{system_suffix}"),
                             category: "drawer-back".into(),
                             source_segment: source.clone(),
-                            length_mm: drawer_width,
-                            width_mm: box_height,
+                            length_mm: back_width,
+                            width_mm: back_height,
                             thickness_mm: board,
                             quantity: 1,
                             edges: [None, None, None, None],
@@ -1141,8 +1716,8 @@ fn visit_inner(
                             name: format!("Dno szuflady{system_suffix}"),
                             category: "drawer-bottom".into(),
                             source_segment: source.clone(),
-                            length_mm: drawer_width,
-                            width_mm: box_depth,
+                            length_mm: bottom_width,
+                            width_mm: bottom_depth,
                             thickness_mm: board,
                             quantity: 1,
                             edges: [None, None, None, None],
@@ -1246,6 +1821,8 @@ mod tests {
             depth: 600,
             panel_thickness: 18,
             front_gap: 2,
+            stacked_on_box_id: None,
+            carcass_join: CarcassJoin::default(),
             root,
         }
     }
@@ -1255,6 +1832,10 @@ mod tests {
             schema_version: CURRENT_SCHEMA_VERSION,
             material: default_material(),
             edge_overrides: HashMap::new(),
+            plinth_height_mm: default_plinth_height(),
+            left_filler_mm: None,
+            right_filler_mm: None,
+            top_filler_mm: None,
             boxes: vec![box_with(root)],
         }
     }
@@ -1266,6 +1847,8 @@ mod tests {
             count: 0,
             front: false,
             drawer_system: DrawerSystem::Boxed,
+            drawer_side_height: "H100".into(),
+            drawer_runner_length_mm: 500,
         }
     }
 
@@ -1402,6 +1985,8 @@ mod tests {
             count: 20,
             front: false,
             drawer_system: DrawerSystem::Boxed,
+            drawer_side_height: "H100".into(),
+            drawer_runner_length_mm: 500,
         });
         small_box.width = 300;
         small_box.height = 300;
@@ -1411,6 +1996,10 @@ mod tests {
             schema_version: CURRENT_SCHEMA_VERSION,
             material: default_material(),
             edge_overrides: HashMap::new(),
+            plinth_height_mm: default_plinth_height(),
+            left_filler_mm: None,
+            right_filler_mm: None,
+            top_filler_mm: None,
             boxes: vec![small_box],
         };
         assert!(small.validate().is_err());
@@ -1424,6 +2013,8 @@ mod tests {
             count: 4,
             front: false,
             drawer_system: DrawerSystem::Boxed,
+            drawer_side_height: "H100".into(),
+            drawer_runner_length_mm: 500,
         });
         small_box.width = 500;
         small_box.height = 300;
@@ -1433,6 +2024,10 @@ mod tests {
             schema_version: CURRENT_SCHEMA_VERSION,
             material: default_material(),
             edge_overrides: HashMap::new(),
+            plinth_height_mm: default_plinth_height(),
+            left_filler_mm: None,
+            right_filler_mm: None,
+            top_filler_mm: None,
             boxes: vec![small_box],
         };
         assert!(small.validate().is_err());
@@ -1449,6 +2044,10 @@ mod tests {
             schema_version: CURRENT_SCHEMA_VERSION,
             material: default_material(),
             edge_overrides: HashMap::new(),
+            plinth_height_mm: default_plinth_height(),
+            left_filler_mm: None,
+            right_filler_mm: None,
+            top_filler_mm: None,
             boxes: vec![first, second],
         };
         assert!(duplicate.validate().is_err());
@@ -1500,7 +2099,7 @@ mod tests {
     }
 
     #[test]
-    fn box_module_cut_list_contains_only_four_carcass_plates() {
+    fn box_module_cut_list_contains_carcass_and_default_plinth() {
         let generated = generate_module(
             "custom",
             ModuleParameters {
@@ -1515,13 +2114,17 @@ mod tests {
         )
         .unwrap();
         let list = generate_cut_list(&generated);
-        assert_eq!(list.items.len(), 4);
-        assert_eq!(list.total_items, 4);
-        assert!(list.items.iter().all(|item| item.category == "carcass"));
+        assert_eq!(list.items.len(), 6);
+        assert_eq!(list.total_items, 6);
+        assert!(
+            list.items
+                .iter()
+                .all(|item| item.category == "carcass" || item.category == "plinth")
+        );
         assert_eq!(list.edge_summary.len(), 1);
         assert_eq!(list.edge_summary[0].code, "ABS");
         assert_eq!(list.edge_summary[0].thickness_mm, 1);
-        assert_eq!(list.edge_summary[0].edge_count, 4);
+        assert_eq!(list.edge_summary[0].edge_count, 6);
     }
 
     #[test]
@@ -1532,6 +2135,8 @@ mod tests {
             count: 2,
             front: true,
             drawer_system: DrawerSystem::Boxed,
+            drawer_side_height: "H100".into(),
+            drawer_runner_length_mm: 500,
         };
         let list = generate_cut_list(&cabinet(root));
         assert!(list.items.iter().any(|item| item.category == "front"));
@@ -1548,6 +2153,8 @@ mod tests {
             count: 2,
             front: false,
             drawer_system: DrawerSystem::Boxed,
+            drawer_side_height: "H100".into(),
+            drawer_runner_length_mm: 500,
         });
         let box_id = test_cabinet.boxes[0].id;
         test_cabinet.edge_overrides.insert(
@@ -1581,6 +2188,8 @@ mod tests {
             count: 2,
             front: false,
             drawer_system: DrawerSystem::Boxed,
+            drawer_side_height: "H100".into(),
+            drawer_runner_length_mm: 500,
         };
         let list = generate_cut_list(&cabinet(root));
         for category in [
@@ -1591,21 +2200,19 @@ mod tests {
         ] {
             assert!(list.items.iter().any(|item| item.category == category));
         }
-        assert_eq!(list.total_items, 14);
+        assert_eq!(list.total_items, 16);
     }
 
     #[test]
-    fn boxed_drawer_width_uses_the_actual_panel_thickness() {
-        assert_eq!(drawer_side_allowance(DrawerSystem::Boxed, 12), 12);
-        assert_eq!(drawer_side_allowance(DrawerSystem::Boxed, 40), 40);
-        assert_eq!(drawer_side_allowance(DrawerSystem::Blum, 40), 37);
-
+    fn boxed_drawer_parts_use_runner_and_panel_dimensions() {
         let mut thick_box = box_with(Segment::Leaf {
             id: Uuid::new_v4(),
             content: Content::Drawers,
             count: 1,
             front: false,
             drawer_system: DrawerSystem::Boxed,
+            drawer_side_height: "H100".into(),
+            drawer_runner_length_mm: 350,
         });
         thick_box.width = 1000;
         thick_box.height = 1000;
@@ -1615,17 +2222,28 @@ mod tests {
             schema_version: CURRENT_SCHEMA_VERSION,
             material: default_material(),
             edge_overrides: HashMap::new(),
+            plinth_height_mm: default_plinth_height(),
+            left_filler_mm: None,
+            right_filler_mm: None,
+            top_filler_mm: None,
             boxes: vec![thick_box],
         };
         assert!(thick.validate().is_ok());
         let list = generate_cut_list(&thick);
-        let front = list
+        let bottom = list
             .items
             .iter()
-            .find(|item| item.category == "drawer-front")
+            .find(|item| item.category == "drawer-bottom")
             .unwrap();
-        assert_eq!(front.length_mm, 840);
-        assert_eq!(front.width_mm, 880);
+        assert_eq!(bottom.length_mm, 814);
+        assert_eq!(bottom.width_mm, 270);
+        let side = list
+            .items
+            .iter()
+            .find(|item| item.category == "drawer-side")
+            .unwrap();
+        assert_eq!(side.length_mm, 350);
+        assert_eq!(side.width_mm, 100);
     }
 
     #[test]
@@ -1636,15 +2254,17 @@ mod tests {
             count: 2,
             front: false,
             drawer_system: DrawerSystem::Blum,
+            drawer_side_height: "N".into(),
+            drawer_runner_length_mm: 500,
         };
         let list = generate_cut_list(&cabinet(root));
         assert!(!list.items.iter().any(|item| item.category == "drawer-side"));
         assert!(
             list.items
                 .iter()
-                .any(|item| item.name == "Front szuflady (Blum)")
+                .any(|item| item.name == "Front szuflady (Blum N, NL 500)")
         );
-        assert_eq!(list.total_items, 10);
+        assert_eq!(list.total_items, 12);
     }
 
     #[test]
@@ -1656,17 +2276,23 @@ mod tests {
             schema_version: CURRENT_SCHEMA_VERSION,
             material: default_material(),
             edge_overrides: HashMap::new(),
+            plinth_height_mm: default_plinth_height(),
+            left_filler_mm: None,
+            right_filler_mm: None,
+            top_filler_mm: None,
             boxes: vec![first, second],
         };
         let list = generate_cut_list(&multi);
-        assert_eq!(list.total_items, 8);
+        // 4 carcass + 2 plinth per box = 6, two boxes = 12
+        assert_eq!(list.total_items, 12);
         assert_eq!(
             list.items
                 .iter()
                 .filter(|item| item.source_segment.contains("BOX 2"))
                 .count(),
-            4
+            6
         );
+        assert!(list.items.iter().any(|item| item.category == "plinth"));
     }
 
     #[test]
@@ -1678,6 +2304,8 @@ mod tests {
             count: 0,
             front: true,
             drawer_system: DrawerSystem::Boxed,
+            drawer_side_height: "H100".into(),
+            drawer_runner_length_mm: 500,
         });
         let box_id = test_cabinet.boxes[0].id;
         test_cabinet.edge_overrides.insert(

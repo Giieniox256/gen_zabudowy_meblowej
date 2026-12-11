@@ -1,4 +1,5 @@
 <script lang="ts">
+  import CabinetFinishForm from "$lib/components/CabinetFinishForm.svelte";
   import CabinetPreview from "$lib/components/CabinetPreview.svelte";
   import DimensionForm from "$lib/components/DimensionForm.svelte";
   import SegmentEditor from "$lib/components/SegmentEditor.svelte";
@@ -92,6 +93,14 @@
     }));
   }
 
+  function changeCarcassJoin(value: CabinetBox["carcassJoin"]): void {
+    if (!selectedBox) return;
+    cabinet = updateBox(cabinet, selectedBox.id, (box) => ({
+      ...box,
+      carcassJoin: value,
+    }));
+  }
+
   function nextBoxName(): string {
     const highest = cabinet.boxes.reduce((maximum, box) => {
       const match = /^BOX (\d+)$/.exec(box.name.trim());
@@ -120,6 +129,30 @@
     notice = `Dodano ${box.name}.`;
   }
 
+  function addBoxAbove(): void {
+    if (!selectedBox) return;
+    if (cabinet.boxes.length >= 20) {
+      error = "Możliwość dodania maksymalnie 20 modułów BOX.";
+      return;
+    }
+    const box = newBox(
+      nextBoxName(),
+      {
+        width: selectedBox.width,
+        height: 600,
+        depth: selectedBox.depth,
+        panelThickness: selectedBox.panelThickness,
+        frontGap: selectedBox.frontGap,
+      },
+      { stackedOnBoxId: selectedBox.id, carcassJoin: selectedBox.carcassJoin },
+    );
+    cabinet = { ...cabinet, boxes: [...cabinet.boxes, box] };
+    selectedBoxId = box.id;
+    selectedId = box.root.id;
+    interiorMode = false;
+    notice = `Dodano ${box.name} nad ${selectedBox.name}.`;
+  }
+
   function removeBox(): void {
     if (cabinet.boxes.length <= 1 || !selectedBox) return;
     if (
@@ -129,12 +162,19 @@
     ) {
       return;
     }
-    const index = cabinet.boxes.findIndex((box) => box.id === selectedBox.id);
+    const removed = selectedBox;
+    const index = cabinet.boxes.findIndex((box) => box.id === removed.id);
     const nextBox = cabinet.boxes[index + 1] ?? cabinet.boxes[index - 1];
     if (!nextBox) return;
     cabinet = {
       ...cabinet,
-      boxes: cabinet.boxes.filter((box) => box.id !== selectedBox.id),
+      boxes: cabinet.boxes
+        .filter((box) => box.id !== removed.id)
+        .map((box) =>
+          box.stackedOnBoxId === removed.id
+            ? { ...box, stackedOnBoxId: removed.stackedOnBoxId }
+            : box,
+        ),
     };
     selectedBoxId = nextBox.id;
     selectedId = nextBox.root.id;
@@ -163,19 +203,56 @@
         return { ...segment, content, count };
       }),
     }));
-    if (content !== "empty") interiorMode = true;
   }
 
-  function changeDrawerSystem(system: DrawerSystem): void {
+  function changeDrawerConfiguration(
+    system: DrawerSystem,
+    sideHeight: string,
+    runnerLengthMm: number,
+  ): void {
     if (!selectedBox) return;
     cabinet = updateBox(cabinet, selectedBox.id, (box) => ({
       ...box,
       root: updateSegment(box.root, selectedId, (segment) =>
         segment.type === "leaf"
-          ? { ...segment, drawerSystem: system }
+          ? {
+              ...segment,
+              drawerSystem: system,
+              drawerSideHeight: sideHeight,
+              drawerRunnerLengthMm: runnerLengthMm,
+            }
           : segment,
       ),
     }));
+  }
+
+  function changePlinth(heightMm: number): void {
+    cabinet = { ...cabinet, plinthHeightMm: heightMm };
+  }
+
+  function changeFiller(
+    side: "left" | "right" | "top",
+    enabled: boolean,
+  ): void {
+    const value = enabled ? 50 : null;
+    cabinet = {
+      ...cabinet,
+      ...(side === "left" ? { leftFillerMm: value } : {}),
+      ...(side === "right" ? { rightFillerMm: value } : {}),
+      ...(side === "top" ? { topFillerMm: value } : {}),
+    };
+  }
+
+  function changeFillerDimension(
+    side: "left" | "right" | "top",
+    valueMm: number,
+  ): void {
+    cabinet = {
+      ...cabinet,
+      ...(side === "left" ? { leftFillerMm: valueMm } : {}),
+      ...(side === "right" ? { rightFillerMm: valueMm } : {}),
+      ...(side === "top" ? { topFillerMm: valueMm } : {}),
+    };
   }
 
   function split(
@@ -485,6 +562,9 @@
       <button class="add-box-button" onclick={addBox}
         >+ Dodaj pusty BOX obok</button
       >
+      <button class="add-box-button secondary" onclick={addBoxAbove}
+        >+ Dodaj pusty BOX nad wybranym</button
+      >
       {#if cabinet.boxes.length > 1}
         <button class="delete-button" onclick={removeBox}
           >Usuń {selectedBox?.name ?? "wybrany BOX"}</button
@@ -495,8 +575,19 @@
         <div class="panel-heading">
           <h2>Wymiary {selectedBox.name}</h2>
         </div>
-        <DimensionForm box={selectedBox} onChange={changeDimension} />
+        <DimensionForm
+          box={selectedBox}
+          onChange={changeDimension}
+          onCarcassJoin={changeCarcassJoin}
+        />
       {/if}
+      <div class="separator"></div>
+      <CabinetFinishForm
+        {cabinet}
+        onPlinth={changePlinth}
+        onFillerToggle={changeFiller}
+        onFillerDimension={changeFillerDimension}
+      />
       <label class="field-label"
         >Materiał
         <input
@@ -551,7 +642,7 @@
       </div>
       <div class="canvas">
         <CabinetPreview
-          boxes={cabinet.boxes}
+          {cabinet}
           {selectedBoxId}
           {selectedId}
           {interiorMode}
@@ -559,7 +650,6 @@
           onSelect={(boxId, segmentId) => {
             selectedBoxId = boxId;
             selectedId = segmentId;
-            interiorMode = true;
           }}
         />
       </div>
@@ -577,6 +667,7 @@
         }}
         boxDepth={selectedBox?.depth ?? 0}
         panelThickness={selectedBox?.panelThickness ?? 18}
+        frontGap={selectedBox?.frontGap ?? 2}
         frontVisible={selected?.type === "leaf" &&
           !hiddenFrontIds.has(selected.id)}
         onSplit={split}
@@ -592,7 +683,7 @@
             ),
           }));
         }}
-        onDrawerSystem={changeDrawerSystem}
+        onDrawerConfiguration={changeDrawerConfiguration}
         onFront={(front) => {
           if (
             !front &&

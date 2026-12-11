@@ -1,7 +1,7 @@
-import { fireEvent, render, screen } from "@testing-library/svelte";
+﻿import { fireEvent, render, screen } from "@testing-library/svelte";
 import { describe, expect, it, vi } from "vitest";
 import CabinetPreview from "./CabinetPreview.svelte";
-import { newCabinet, newLeaf, type CabinetBox } from "$lib/domain/model";
+import { newBox, newCabinet, newLeaf, type Cabinet } from "$lib/domain/model";
 
 describe("CabinetPreview", () => {
   it("selects a leaf segment and its BOX", async () => {
@@ -10,7 +10,7 @@ describe("CabinetPreview", () => {
     const onSelect = vi.fn();
     render(CabinetPreview, {
       props: {
-        boxes: cabinet.boxes,
+        cabinet,
         selectedBoxId: box.id,
         selectedId: box.root.id,
         interiorMode: false,
@@ -33,15 +33,15 @@ describe("CabinetPreview", () => {
       direction: "vertical",
       measuredSegment: "first",
       dimensionMm: 473,
-      first: newLeaf(),
-      second: newLeaf(),
+      first: newLeaf(box),
+      second: newLeaf(box),
     };
     const onSelect = vi.fn();
     render(CabinetPreview, {
       props: {
-        boxes: cabinet.boxes,
+        cabinet,
         selectedBoxId: box.id,
-        selectedId: box.root.first.id,
+        selectedId: box.root.type === "split" ? box.root.first.id : "",
         interiorMode: false,
         hiddenFrontIds: new Set<string>(),
         onSelect,
@@ -60,7 +60,7 @@ describe("CabinetPreview", () => {
     if (box.root.type === "leaf") box.root.front = true;
     const { container } = render(CabinetPreview, {
       props: {
-        boxes: cabinet.boxes,
+        cabinet,
         selectedBoxId: box.id,
         selectedId: box.root.id,
         interiorMode: false,
@@ -79,7 +79,7 @@ describe("CabinetPreview", () => {
     if (box.root.type === "leaf") box.root.front = true;
     const { container } = render(CabinetPreview, {
       props: {
-        boxes: cabinet.boxes,
+        cabinet,
         selectedBoxId: box.id,
         selectedId: box.root.id,
         interiorMode: false,
@@ -100,7 +100,7 @@ describe("CabinetPreview", () => {
     }
     const { container } = render(CabinetPreview, {
       props: {
-        boxes: cabinet.boxes,
+        cabinet,
         selectedBoxId: box.id,
         selectedId: box.root.id,
         interiorMode: true,
@@ -113,7 +113,7 @@ describe("CabinetPreview", () => {
     expect(shelves[0].getAttribute("height")).toBe(String(box.panelThickness));
     const labels = container.querySelectorAll(".gap-label");
     expect(labels).toHaveLength(3);
-    // 2400 mm height − 2×18 mm outer panels − 2×18 mm shelves → 3 × 776 mm.
+    // 2400 mm height - 2*18 mm outer panels - 2*18 mm shelves => 3 x 776 mm.
     expect(labels[0].textContent?.trim()).toBe("776 mm");
   });
 
@@ -123,7 +123,7 @@ describe("CabinetPreview", () => {
     if (box.root.type === "leaf") box.root.front = true;
     const { container } = render(CabinetPreview, {
       props: {
-        boxes: cabinet.boxes,
+        cabinet,
         selectedBoxId: box.id,
         selectedId: box.root.id,
         interiorMode: true,
@@ -135,46 +135,20 @@ describe("CabinetPreview", () => {
     expect(container.querySelector(".front-outline")).not.toBeNull();
   });
 
-  it("labels the selected segment's usable interior and element count", () => {
-    const cabinet = newCabinet();
-    const box = cabinet.boxes[0];
-    if (box.root.type === "leaf") {
-      box.root.content = "shelves";
-      box.root.count = 3;
-    }
-    const { container } = render(CabinetPreview, {
-      props: {
-        boxes: cabinet.boxes,
-        selectedBoxId: box.id,
-        selectedId: box.root.id,
-        interiorMode: true,
-        hiddenFrontIds: new Set<string>(),
-        onSelect: vi.fn(),
-      },
-    });
-    const dimensions = container.querySelectorAll(".dimension");
-    const interior = Array.from(dimensions).find((element) =>
-      element.textContent?.includes("Wnętrze:"),
-    );
-    expect(interior?.textContent).toContain("1964 × 2364 mm");
-  });
-
   it("shows every BOX on a common floor line with its own dimensions", () => {
     const cabinet = newCabinet();
     const first = cabinet.boxes[0];
-    const second: CabinetBox = {
-      id: "box-2",
-      name: "BOX 2",
+    const second = newBox("BOX 2", {
       width: 600,
       height: 1200,
       depth: 450,
       panelThickness: 18,
       frontGap: 2,
-      root: newLeaf(),
-    };
+    });
+    cabinet.boxes = [first, second];
     const { container } = render(CabinetPreview, {
       props: {
-        boxes: [first, second],
+        cabinet,
         selectedBoxId: first.id,
         selectedId: first.root.id,
         interiorMode: false,
@@ -185,7 +159,49 @@ describe("CabinetPreview", () => {
     const labels = container.querySelectorAll(".box-label");
     expect(labels).toHaveLength(2);
     expect(labels[1].textContent).toContain("BOX 2");
-    const boxes = container.querySelectorAll(".cabinet-outline");
-    expect(boxes[1].getAttribute("transform")).toBeNull();
+  });
+
+  it("renders outer technical dimensions and plinth", () => {
+    const cabinet = newCabinet();
+    const box = cabinet.boxes[0];
+    const { container } = render(CabinetPreview, {
+      props: {
+        cabinet,
+        selectedBoxId: box.id,
+        selectedId: box.root.id,
+        interiorMode: false,
+        hiddenFrontIds: new Set<string>(),
+        onSelect: vi.fn(),
+      },
+    });
+    // plinth rect exists
+    expect(container.querySelector(".plinth")).not.toBeNull();
+    // outer dimension labels include total width/height
+    const dims = Array.from(container.querySelectorAll(".dimension")).map((n) =>
+      n.textContent?.trim(),
+    );
+    expect(dims).toContain("2000");
+    expect(dims).toContain("2500"); // 2400 body + 100 plinth
+  });
+
+  it("renders optional fillers when enabled", () => {
+    const cabinet: Cabinet = {
+      ...newCabinet(),
+      leftFillerMm: 30,
+      rightFillerMm: 30,
+      topFillerMm: 20,
+    };
+    const box = cabinet.boxes[0];
+    const { container } = render(CabinetPreview, {
+      props: {
+        cabinet,
+        selectedBoxId: box.id,
+        selectedId: box.root.id,
+        interiorMode: false,
+        hiddenFrontIds: new Set<string>(),
+        onSelect: vi.fn(),
+      },
+    });
+    expect(container.querySelectorAll(".filler")).toHaveLength(3);
   });
 });

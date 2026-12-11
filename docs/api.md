@@ -9,9 +9,13 @@ a nazwy pól używają `camelCase`. Wszystkie wymiary są całkowitymi milimetra
 {
   "name": "Zabudowa w sypialni",
   "cabinet": {
-    "schemaVersion": 3,
+    "schemaVersion": 5,
     "material": "Płyta meblowa",
     "edgeOverrides": {},
+    "plinthHeightMm": 100,
+    "leftFillerMm": null,
+    "rightFillerMm": null,
+    "topFillerMm": 30,
     "boxes": [
       {
         "id": "60c83157-b20e-4912-9fb0-c905d40b5e3a",
@@ -21,13 +25,17 @@ a nazwy pól używają `camelCase`. Wszystkie wymiary są całkowitymi milimetra
         "depth": 500,
         "panelThickness": 18,
         "frontGap": 2,
+        "stackedOnBoxId": null,
+        "carcassJoin": "between_sides",
         "root": {
           "type": "leaf",
           "id": "70c83157-b20e-4912-9fb0-c905d40b5e3a",
           "content": "drawers",
           "count": 3,
           "front": true,
-          "drawerSystem": "blum"
+          "drawerSystem": "blum",
+          "drawerSideHeight": "M",
+          "drawerRunnerLengthMm": 450
         }
       }
     ]
@@ -35,107 +43,80 @@ a nazwy pól używają `camelCase`. Wszystkie wymiary są całkowitymi milimetra
 }
 ```
 
-Zabudowa składa się z ordered listy modułów `boxes`, ustawianych obok siebie
-od lewej do prawej. Każdy BOX ma własne wymiary, grubość płyty, odstęp frontu i
-własne drzewo segmentów. Projekt musi mieć od 1 do 20 BOX-ów. Identyfikatory
-BOX-ów i wszystkich węzłów segmentów muszą być unikalne w obrębie całego
-projektu. Nazwa BOX-a ma od 1 do 100 znaków.
+Zabudowa składa się z ordered listy modułów `boxes`. BOX-y bazowe
+(`stackedOnBoxId: null`) są ustawiane obok siebie od lewej do prawej (bez przerwy)
+i stoją na cokole. BOX może być nadstawką (`stackedOnBoxId` = id BOX-a pod
+spodem): lewy brzeg jest wyrównany do lewego brzegu BOX-a bazowego, stoi
+bezpośrednio na nim, a jego szerokość można ustawić niezależnie (może obejmować
+kilka BOX-ów niżej), pod warunkiem że w całości jest podparty BOX-ami na tym
+samym poziomie i nie nachodzi na inne BOX-y. Głębokość nadstawki musi być taka
+sama jak BOX-a pod spodem. Projekt musi mieć od 1 do 20 BOX-ów. Identyfikatory
+BOX-ów i wszystkich węzłów segmentów muszą być unikalne. Nazwa BOX-a ma od 1 do
+100 znaków.
 
 Zakres wymiarów każdego BOX-a: szerokość 300–6000, wysokość 300–4000,
 głębokość 200–1200, grubość płyty 12–40, odstęp frontu maksymalnie 20.
 
+`carcassJoin` określa sposób łączenia wieńców z bokami (wspólnie góra/dół):
+- `between_sides` (domyślnie) – wieniec między bokami (kręcony do boku): boki `H × D`, wieńce `(W - 2*t) × D`.
+- `on_top_of_sides` – wieniec nakładany (kręcony od góry/dołu): boki `(H - 2*t) × D`, wieńce `W × D`.
+
+Wykończenie zabudowy (poziom całej zabudowy): `plinthHeightMm` (cokół, domyślnie
+`100`, wymagany, 40–300 mm) oraz opcjonalne blendy `leftFillerMm`,
+`rightFillerMm`, `topFillerMm` (`null` = brak, albo 18–400 mm). Cokół i blendy
+są doliczane do wymiarów zewnętrznych rysunku technicznego i generują formatki
+(`plinth`, `filler`) w rozpisie. Cokół generowany jest tylko dla BOX-ów stojących
+na podłodze (bez `stackedOnBoxId`).
+
 Węzeł `root`/`first`/`second` jest rekurencyjny. Liść (`type: "leaf"`) ma
-`content: "empty" | "shelves" | "drawers"`, `count` 0–20, `front` oraz
-`drawerSystem: "skrzyniowa" | "blum" | "gtv" | "rejs"`. Pole `drawerSystem`
-jest istotne tylko dla zawartości `drawers`; domyślną wartością jest
-`skrzyniowa`. `front` określa, czy element istnieje produkcyjnie. Widoczność
-frontu jest stanem widoku frontendowego, nie częścią konfiguracji
-przesyłanej lub zapisywanej przez API.
+`content: "empty" | "shelves" | "drawers"`, `count` 0–20, `front` oraz pola
+konfiguracji szuflad: `drawerSystem: "skrzyniowa" | "blum" | "gtv" | "rejs"`,
+`drawerSideHeight` (kod wysokości boku systemowego) i `drawerRunnerLengthMm`
+(długość prowadnicy NL). Pola szuflad są istotne tylko dla `content: "drawers"`;
+domyślne wartości to `skrzyniowa`, pierwszy profil (`H100`) i najdłuższa
+prowadnica mieszcząca się w głębokości BOX-a. `front` określa, czy element
+istnieje produkcyjnie. Widoczność frontu jest stanem widoku frontendowego.
+
+Systemy szuflad (profile boków / min. wysokość wnęki / wysokość tyłu):
+- `skrzyniowa`: H100/120/150/180/220, NL 250–600.
+- `blum`: N(69/83/39), M(84/99/54), K(116/131/84), D(204/224/199), NL 270–650.
+- `gtv`: H84, H116, H167, H199, NL 250–550.
+- `rejs`: H86, H118, H167, H199, NL 270–550.
 
 Podział (`type: "split"`) ma `direction: "vertical" | "horizontal"`,
 `measuredSegment: "first" | "second"`, `dimensionMm` oraz potomków `first`
 i `second`. `dimensionMm` to wymiar użyteczny wskazanego segmentu; grubość
-przegrody odejmowana jest od przestrzeni rodzica dokładnie raz. `first`
-oznacza segment lewy/górny, `second` prawy/dolny. Oba segmenty muszą mieć co
-najmniej 100 mm. Dla półek walidator wymaga co najmniej 100 mm wolnej
-przestrzeni pomiędzy każdą parą półek oraz korpusem. Dla szuflad sprawdzany
-jest odstęp systemowy lub grubość płyty, minimalna wysokość frontu oraz
-użyteczna głębokość.
+przegrody odejmowana jest od przestrzeni rodzica dokładnie raz.
 
-`schemaVersion` ma obecnie wartość `3`. Starsze projekty z jednym korpusem
-(`width`, `height`, `depth`, `panelThickness`, `frontGap`, `root`) oraz
-podziałami procentowymi (`ratio`) są akceptowane przy odczycie API. Backend
-opakowuje taki projekt jako `BOX 1`, rekurencyjnie przelicza `ratio` na
-wymiary w mm, zaokrąglając do najbliższego milimetra, i zapisuje nowy format
-przy następnym zapisie projektu. Identyfikator migrowanego BOX-a jest
-wyprowadzany deterministycznie ze starego identyfikatora korzenia, więc
-kolejne odczyty tego samego projektu nie zmieniają identyfikatorów. Klucze
-`edgeOverrides` dawnych formatek są automatycznie przepisywane na nowe
-identyfikatory zawierające BOX. Nowy zapis emituje wyłącznie format
-wieloboxowy z wymiarami w mm. Wersje schematu wyższe niż 3 są odrzucane.
+`schemaVersion` ma obecnie wartość `5`. Starsze projekty (schema 1–4) są
+akceptowane przy odczycie API: backend migruje je (wielobox/mm, domyślny cokół,
+domyślne parametry szuflad, `stackedOnBoxId=null`, `carcassJoin=between_sides`),
+a następny zapis emituje wyłącznie format schema 5. Wersje schematu wyższe
+niż 5 są odrzucane.
 
 ## Katalog i generowanie modułów
 
-`GET /api/modules` zwraca katalog zawierający `id`, nazwę, opis, domyślną
-zawartość oraz `parameters` (identyfikator, etykieta, minimum, maksimum i
-wartość domyślną). Dostępne identyfikatory: `open-shelves`, `with-fronts`,
-`drawers`, `mixed`, `custom`. Moduł `custom` oznacza pusty BOX z czterech płyt
-zewnetrznych. Endpointy są zachowane dla zgodności i narzędzi; bieżący
-interfejs użytkownika dodaje puste BOX-y lokalnie, bez katalogu modułów.
-
-`POST /api/modules/{moduleId}/generate` przyjmuje:
-
-```json
-{
-  "width": 1200,
-  "height": 2100,
-  "depth": 550,
-  "panelThickness": 18,
-  "frontGap": 2,
-  "shelfCount": 3,
-  "drawerCount": 4
-}
-```
-
-Odpowiedzią jest zwalidowany obiekt `Cabinet` wspólnego modelu projektu.
-Nieznany moduł lub niepoprawne parametry zwracają `400`.
+`GET /api/modules` zwraca katalog. `POST /api/modules/{moduleId}/generate`
+przyjmuje parametry i zwraca zwalidowany obiekt `Cabinet` (schema 5).
 
 ## Rozpis formatek
 
-`POST /api/cut-list/preview` przyjmuje bieżący obiekt `Cabinet` i zwraca
-wyliczoną listę produkcyjną; wynik nie jest zapisywany jako odrębna kopia.
-`GET /api/projects/{id}/cut-list` zwraca analogiczny wynik dla projektu
-zapisanego wcześniej.
+`POST /api/cut-list/preview` przyjmuje `Cabinet` i zwraca wyliczoną listę
+produkcyjną; `GET /api/projects/{id}/cut-list` analogicznie dla zapisanego projektu.
 
 Odpowiedź zawiera `items`, `edgeSummary`, `totalAreaM2` i `totalItems`.
-`lengthMm` i `widthMm` są wymiarami gotowymi. `substrateLengthMm` i
-`substrateWidthMm` są wymiarami płyty przed okleinowaniem; system odejmuje
-grubość okleiny na odpowiednich krawędziach od wymiaru rdzenia. Kolejność
-krawędzi w `edges` jest `front`, `back`, `left`, `right`. Brak okleiny oznaczony
-jest jako `null`.
+`lengthMm`/`widthMm` to wymiary gotowe; `substrateLengthMm`/`substrateWidthMm`
+to wymiary rdzenia przed okleinowaniem. Kolejność `edges`: `front`, `back`,
+`left`, `right` (`null` = brak).
 
-Każdy BOX jest rozliczany niezależnie: dwa boki oraz wieniec górny i dolny.
-`sourceSegment` zawiera nazwę BOX-a, źródłowy segment oraz identyfikator BOX-a,
-a identyfikatory formatek zawierają identyfikator BOX-a. Dzięki temu korpusy
-BOX-ów o identycznych wymiarach i nazwach pozostają rozdzielone w rozpisie. `memberIds` zawiera identyfikatory
-formatek zgrupowanych w danym wierszu; zmiana okleiny jest zapisywana dla
-każdego członka grupy. `edgeSummary.lengthM` jest sumą długości w metrach, bez
-ukrytego zapasu. Materiały i domyślne okleiny mają jawne wartości;
-`edgeOverrides` pozwala zachować zmiany dla konkretnych identyfikatorów
-formatek.
+Każdy BOX: dwa boki oraz wieniec górny i dolny (wymiary wg `carcassJoin`), plus
+cokół (`plinth`, tylko BOX-y na podłodze). Blendy (`filler`) są elementami
+poziomu zabudowy. `sourceSegment` zawiera nazwę BOX-a i identyfikator.
+`memberIds` zawiera identyfikatory formatek zgrupowanych w wierszu.
 
-Dla klasycznych szuflad skrzyniowych każda szuflada jest rozliczana jako front,
-dwa boki, tył i dno z płyty. Dla systemów `blum`, `gtv` i `rejs` boki szuflady
-są elementami metalowymi, dlatego rozpis nie generuje formatki
-`drawer-side`; zawiera front, tył i dno z płyty. Przyjęte w pierwszej wersji
-odliczenia szerokości wynoszą: `skrzyniowa` — grubość płyty, `blum` — 37 mm,
-`gtv` — 36 mm, `rejs` — 36 mm na każdą stronę. Wysokość szuflad jest dzielona
-równomiernie, a głębokość skrzynki jest wyliczana po odjęciu dwóch grubości
-płyty. Szczegółowe luzy montażowe i alternatywne serie prowadnic nie są jeszcze
-parametryzowane.
-
-Lista rozróżnia wymiary gotowe i wymiary rdzenia przed okleinowaniem;
-optymalizacja rozkroju nie jest wykonywana.
+Szuflady: `skrzyniowa` – front, 2 boki, tył, dno z płyty. Systemy `blum`/`gtv`/`rejs`
+– bez `drawer-side` (metalowe boki), front/tył/dno wg profilu i NL. Luzy
+montażowe przybliżone katalogowo (MVP). Optymalizacja rozkroju nie jest wykonywana.
 
 ## Endpointy
 
@@ -152,7 +133,5 @@ optymalizacja rozkroju nie jest wykonywana.
 | GET | `/api/projects/{id}/cut-list` | Rozpis zapisanego projektu | `200 CutList`, `404` |
 | POST | `/api/cut-list/preview` | Rozpis niezapisanej konfiguracji | `200 CutList`, `400` |
 
-Odpowiedź `Project` zawiera pola żądania oraz `id`, `createdAt` i `updatedAt`.
-Błędy mają postać `{ "error": { "code": "...", "message": "..." } }`.
-Nieznane błędy infrastruktury zwracają `500 internal_error` bez szczegółów
-wewnętrznych.
+Błędy: `{ "error": { "code": "...", "message": "..." } }`. Nieznane błędy 500
+zwracają `internal_error` bez szczegółów wewnętrznych.

@@ -178,9 +178,13 @@ mod tests {
         let input = ProjectInput {
             name: " ".into(),
             cabinet: Cabinet {
-                schema_version: 3,
+                schema_version: 5,
                 material: "Płyta meblowa".into(),
                 edge_overrides: Default::default(),
+                plinth_height_mm: 100,
+                left_filler_mm: None,
+                right_filler_mm: None,
+                top_filler_mm: None,
                 boxes: vec![CabinetBox {
                     id: Uuid::new_v4(),
                     name: "BOX 1".into(),
@@ -189,12 +193,16 @@ mod tests {
                     depth: 500,
                     panel_thickness: 18,
                     front_gap: 2,
+                    stacked_on_box_id: None,
+                    carcass_join: Default::default(),
                     root: Segment::Leaf {
                         id: Uuid::new_v4(),
                         content: Content::Empty,
                         count: 0,
                         front: false,
                         drawer_system: Default::default(),
+                        drawer_side_height: "H100".into(),
+                        drawer_runner_length_mm: 500,
                     },
                 }],
             },

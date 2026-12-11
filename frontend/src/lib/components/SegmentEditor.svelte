@@ -1,6 +1,12 @@
 <script lang="ts">
   import {
-    drawerSideAllowance,
+    DRAWER_RUNNER_LENGTHS_MM,
+    drawerBackWidthReductionMm,
+    drawerBottomWidthReductionMm,
+    drawerProfiles,
+    drawerRunnerClearanceMm,
+    findDrawerProfile,
+    longestFittingRunnerMm,
     type DrawerSystem,
     type LeafSegment,
     type Segment,
@@ -12,13 +18,14 @@
     dimensions,
     boxDepth,
     panelThickness,
+    frontGap,
     frontVisible,
     onSplit,
     onRemoveSplit,
     onDimension,
     onContent,
     onCount,
-    onDrawerSystem,
+    onDrawerConfiguration,
     onFront,
     onFrontVisible,
   }: {
@@ -26,6 +33,7 @@
     dimensions: { width: number; height: number };
     boxDepth: number;
     panelThickness: number;
+    frontGap: number;
     frontVisible: boolean;
     onSplit: (
       direction: SplitDirection,
@@ -39,7 +47,11 @@
     ) => void;
     onContent: (content: LeafSegment["content"]) => void;
     onCount: (count: number) => void;
-    onDrawerSystem: (system: DrawerSystem) => void;
+    onDrawerConfiguration: (
+      system: DrawerSystem,
+      sideHeight: string,
+      runnerLengthMm: number,
+    ) => void;
     onFront: (front: boolean) => void;
     onFrontVisible: (visible: boolean) => void;
   } = $props();
@@ -63,19 +75,63 @@
         100,
     ),
   );
-  let drawerRows = $derived(
-    segment?.type === "leaf" &&
-      segment.content === "drawers" &&
-      segment.count > 0
-      ? Math.floor(dimensions.height / segment.count) - panelThickness
+  let isDrawerSegment = $derived(
+    segment?.type === "leaf" && segment.content === "drawers",
+  );
+  let rowHeight = $derived(
+    isDrawerSegment && segment?.type === "leaf" && segment.count > 0
+      ? Math.floor(dimensions.height / segment.count)
       : 0,
   );
-  let drawerWidth = $derived(
-    segment?.type === "leaf" && segment.content === "drawers"
+  let internalDepth = $derived(boxDepth - 2 * panelThickness);
+  let currentProfile = $derived(
+    isDrawerSegment && segment?.type === "leaf"
+      ? findDrawerProfile(segment.drawerSystem, segment.drawerSideHeight)
+      : undefined,
+  );
+  let profileFits = $derived(
+    Boolean(
+      currentProfile &&
+      isDrawerSegment &&
+      rowHeight >= currentProfile.minimumOpeningMm,
+    ),
+  );
+  let runnerFits = $derived(
+    isDrawerSegment &&
+      segment?.type === "leaf" &&
+      segment.drawerRunnerLengthMm +
+        drawerRunnerClearanceMm(segment.drawerSystem) <=
+        internalDepth,
+  );
+  let frontWidth = $derived(dimensions.width - 2 * frontGap);
+  let frontHeight = $derived(rowHeight - 2 * frontGap);
+  let bottomWidth = $derived(
+    isDrawerSegment && segment?.type === "leaf"
       ? dimensions.width -
-          2 * drawerSideAllowance(segment.drawerSystem, panelThickness)
+          drawerBottomWidthReductionMm(segment.drawerSystem) -
+          (segment.drawerSystem === "skrzyniowa" ? 2 * panelThickness : 0)
       : 0,
   );
+  let backWidth = $derived(
+    isDrawerSegment && segment?.type === "leaf"
+      ? dimensions.width -
+          drawerBackWidthReductionMm(segment.drawerSystem) -
+          (segment.drawerSystem === "skrzyniowa" ? 2 * panelThickness : 0)
+      : 0,
+  );
+
+  function changeSystem(value: string): void {
+    const system = value as DrawerSystem;
+    const profile = drawerProfiles(system)[0];
+    onDrawerConfiguration(
+      system,
+      profile?.code ?? "H100",
+      longestFittingRunnerMm(system, {
+        depth: boxDepth,
+        panelThickness,
+      }),
+    );
+  }
 </script>
 
 <section class="editor" aria-labelledby="segment-title">
@@ -116,18 +172,76 @@
           System szuflad
           <select
             value={segment.drawerSystem}
-            onchange={(event) =>
-              onDrawerSystem(event.currentTarget.value as DrawerSystem)}
+            onchange={(event) => changeSystem(event.currentTarget.value)}
           >
             {#each drawerSystems as system (system.value)}
               <option value={system.value}>{system.label}</option>
             {/each}
           </select>
         </label>
+        <label>
+          Wysokość boku systemowego
+          <select
+            value={segment.drawerSideHeight}
+            onchange={(event) =>
+              segment?.type === "leaf" &&
+              onDrawerConfiguration(
+                segment.drawerSystem,
+                event.currentTarget.value,
+                segment.drawerRunnerLengthMm,
+              )}
+          >
+            {#each drawerProfiles(segment.drawerSystem) as profile (profile.code)}
+              <option
+                value={profile.code}
+                disabled={segment.count > 0 &&
+                  Math.floor(dimensions.height / Math.max(1, segment.count)) <
+                    profile.minimumOpeningMm}
+              >
+                {profile.code} · bok {profile.sideHeightMm} mm · min. wnęka{" "}
+                {profile.minimumOpeningMm} mm
+              </option>
+            {/each}
+          </select>
+        </label>
+        <label>
+          Prowadnica NL (mm)
+          <select
+            value={String(segment.drawerRunnerLengthMm)}
+            onchange={(event) =>
+              segment?.type === "leaf" &&
+              onDrawerConfiguration(
+                segment.drawerSystem,
+                segment.drawerSideHeight,
+                Number(event.currentTarget.value),
+              )}
+          >
+            {#each DRAWER_RUNNER_LENGTHS_MM[segment.drawerSystem] as length (length)}
+              <option
+                value={String(length)}
+                disabled={length +
+                  drawerRunnerClearanceMm(segment.drawerSystem) >
+                  internalDepth}
+              >
+                NL {length}
+              </option>
+            {/each}
+          </select>
+        </label>
         {#if segment.count > 0}
+          {#if !profileFits || !runnerFits}
+            <p class="warning" role="alert">
+              Wybrana wysokość boku lub prowadnica nie mieści się w segmencie.
+            </p>
+          {/if}
           <p class="hint">
-            Front szuflady: {Math.round(drawerWidth)} × {Math.round(drawerRows)} mm
-            · głębokość BOX-a: {boxDepth} mm
+            Front: {Math.round(frontWidth)} × {Math.round(frontHeight)} mm<br />
+            Dno: {Math.round(bottomWidth)} ×
+            {isDrawerSegment && segment?.type === "leaf"
+              ? segment.drawerRunnerLengthMm - 24
+              : 0}
+            mm<br />
+            Tył: {Math.round(backWidth)} × {currentProfile?.backHeightMm ?? 0} mm
           </p>
         {/if}
       {/if}
@@ -239,6 +353,11 @@
     color: #2e4639;
   }
   .hint {
+    font-size: 0.78rem;
+    line-height: 1.5;
+  }
+  .warning {
+    color: #8d3026;
     font-size: 0.78rem;
   }
   label {
